@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinuca · Mesa</title>
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { background: #08090b; overflow: hidden; font-family: system-ui, "Segoe UI", Roboto, sans-serif; color: #f3efe6 }
+  canvas { display: block }
+  #hud { position: fixed; top: 16px; left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 0 24px; pointer-events: none }
+  .pl { min-width: 260px; padding: 12px 16px; border-radius: 14px; background: rgba(15,17,20,.72); backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,.08); transition: .3s }
+  .pl.on { border-color: #ffd54a; box-shadow: 0 0 0 2px rgba(255,213,74,.25), 0 0 30px rgba(255,213,74,.15) }
+  #p1 { text-align: right }
+  .name { font-weight: 700; font-size: 20px }
+  .status { opacity: .7; font-size: 14px; margin: 2px 0 8px }
+  .balls { display: flex; gap: 4px; min-height: 24px }
+  #p1 .balls { justify-content: flex-end }
+  .balls i { width: 24px; height: 24px; border-radius: 50%; font: 700 10px/24px system-ui; font-style: normal; text-align: center; color: #111;
+    background: radial-gradient(circle, #f5f1e6 0 36%, var(--c) 38%); box-shadow: inset -3px -3px 6px rgba(0,0,0,.35) }
+  .balls i.st { background: radial-gradient(circle, #f5f1e6 0 36%, transparent 38%), linear-gradient(#f5f1e6 22%, var(--c) 22% 78%, #f5f1e6 78%) }
+  #msg { flex: 1; text-align: center; font-size: 18px; padding-top: 14px; text-shadow: 0 2px 8px #000 }
+  #banner { position: fixed; inset: 0; display: grid; place-items: center; font-size: 64px; font-weight: 800; pointer-events: none; opacity: 0; transition: opacity .3s; text-shadow: 0 4px 30px #000 }
+  #banner.show { opacity: 1 }
+  #banner.small { font-size: 34px }
+  #join { position: fixed; right: 20px; bottom: 20px; display: flex; gap: 12px; align-items: center; max-width: 380px; padding: 12px; border-radius: 14px; background: rgba(15,17,20,.85); font-size: 14px; transition: .3s }
+  #join img { width: 110px; background: #fff; border-radius: 8px }
+  #join.big { right: 50%; bottom: 50%; transform: translate(50%, 50%); flex-direction: column; text-align: center; font-size: 18px; max-width: none; padding: 24px }
+  #join.big img { width: 240px }
+  #join.hide { display: none }
+  #url { color: #ffd54a; word-break: break-all }
+  #sound { position: fixed; left: 20px; bottom: 20px; font-size: 13px; opacity: .6 }
+</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+  <div id="hud">
+    <div class="pl" id="p0"><div class="name"></div><div class="status"></div><div class="balls"></div></div>
+    <div id="msg"></div>
+    <div class="pl" id="p1"><div class="name"></div><div class="status"></div><div class="balls"></div></div>
+  </div>
+  <div id="banner"></div>
+  <div id="join">
+    <img src="/qr.svg" alt="QR code para entrar">
+    <div><b>Entre pelo celular (máx. 2)</b><br>Escaneie o QR ou acesse<br><span id="url"></span><br><small>Na 1ª vez, aceite o aviso de segurança (certificado da rede local).</small></div>
+  </div>
+  <div id="sound">🔇 Clique na mesa para ativar o som · Mouse: mirar, segurar e soltar · R: nova partida · Q: esconder QR</div>
+  <script type="module" src="/game.js"></script>
+</body>
+</html>

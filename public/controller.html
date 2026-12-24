@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0c0e11">
+<title>Sinuca · Taco</title>
+<style>
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none }
+  html, body { height: 100%; background: #0c0e11; color: #f3efe6; font-family: system-ui, sans-serif; overscroll-behavior: none; touch-action: none }
+  section { display: none; height: 100%; padding: 16px; flex-direction: column; gap: 12px }
+  section.on { display: flex }
+  h1 { font-size: 28px }
+  input, button { font: inherit; border: 0; border-radius: 12px; padding: 14px }
+  input { background: #1b1f25; color: inherit }
+  button { background: #2a3038; color: inherit; font-weight: 600 }
+  button.pri { background: #ffd54a; color: #111 }
+  button:disabled { opacity: .35 }
+  form { display: flex; flex-direction: column; gap: 12px }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+  #turn { padding: 6px 12px; border-radius: 99px; background: #2a3038; font-weight: 700; font-size: 14px; white-space: nowrap }
+  #turn.me { background: #2fbf71; color: #05210f }
+  #info, .hint { font-size: 13px; opacity: .65 }
+  .hint { text-align: center }
+  #hit { width: min(60vw, 280px); aspect-ratio: 1; align-self: center; margin: auto 0; border-radius: 50%; font-size: 22px; background: radial-gradient(#3a414b, #1c2026); box-shadow: 0 10px 30px rgba(0,0,0,.5); transition: transform .1s }
+  #hit.armed { background: radial-gradient(#ffe27a, #d9a90f); color: #111; transform: scale(.96) }
+  .row { display: flex; gap: 10px; align-items: center }
+  .row > button { flex: 1 }
+  #spin { width: 88px; height: 88px; flex: none; border-radius: 50%; position: relative; background: radial-gradient(circle at 35% 30%, #fff, #d8d2c4 60%, #9d978a) }
+  #dot { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #d22; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none }
+  #pad { min-height: 140px; border: 2px dashed #ffd54a; border-radius: 16px; display: grid; place-items: center; text-align: center }
+  #pockets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px; border-radius: 12px; background: #174d31 }
+  #pockets button.sel { background: #ffd54a; color: #111 }
+  details { font-size: 14px }
+  details .row { margin-top: 10px }
+  input[type=range] { flex: 1; padding: 0 }
+  .hide { display: none !important }
+</style>
+</head>
+<body>
+  <section id="s-join" class="on">
+    <h1>🎱 Sinuca</h1>
+    <p>Seu celular é o taco.</p>
+    <form id="join">
+      <input id="name" maxlength="16" placeholder="Seu nome" required>
+      <button class="pri">Entrar na mesa</button>
+    </form>
+    <p class="hint">Segure o celular deitado, com a parte de cima apontando para a mesa.<br>
+      <b>Mirar:</b> gire o celular para os lados · <b>Trocar de bola:</b> um giro rápido<br>
+      <b>Tacada:</b> segure o botão, puxe o celular para trás e empurre para frente.</p>
+    <p id="err" class="hint" style="color:#ff8a8a;opacity:1"></p>
+  </section>
+
+  <section id="s-play">
+    <div class="top"><div><b id="me"></b><div id="info"></div></div><span id="turn">Aguarde</span></div>
+    <div id="msg" class="hint"></div>
+    <div id="pockets" class="hide">
+      <button data-p="0">↖</button><button data-p="1">↑</button><button data-p="2">↗</button>
+      <button data-p="3">↙</button><button data-p="4">↓</button><button data-p="5">↘</button>
+    </div>
+    <div id="pad" class="hide">✋ Bola na mão<br><small>Arraste aqui para mover a branca</small></div>
+    <button id="hit">SEGURE<br><small>puxe e empurre</small></button>
+    <div class="row"><button id="prev">◀ bola</button><button id="next">bola ▶</button></div>
+    <div class="row"><div id="spin"><div id="dot"></div></div><p class="hint">Toque na branca para dar efeito<br>em cima = segue · embaixo = volta</p></div>
+    <details>
+      <summary>Sem sensor? · Ajustes</summary>
+      <div class="row"><input id="power" type="range" min="5" max="100" value="45"><button id="manual">Tacar</button></div>
+      <div class="row"><label><input id="inv" type="checkbox"> Inverter a mira</label></div>
+    </details>
+    <button id="again" class="pri hide">Nova partida</button>
+  </section>
+  <script type="module" src="/controller.js"></script>
+</body>
+</html>
