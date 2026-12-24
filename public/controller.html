@@ -54,6 +54,16 @@
   #ov.on { display: flex }
   #ovBig { font-size: 120px; font-weight: 900; color: #ffd54a; line-height: 1 }
   #ovTxt { font-size: 20px }
+  #pauseBtn { padding: 6px 12px; font-size: 16px }
+  #levels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; max-width: 340px }
+  #levels button { padding: 14px 8px }
+  #levels button small { display: block; font-weight: 400; opacity: .7; font-size: 12px; margin-top: 2px }
+  #menu { position: absolute; inset: 0; z-index: 3; background: rgba(12,14,17,.96); display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 32px }
+  #menu[hidden] { display: none }
+  #menu h2 { text-align: center; font-size: 28px; margin-bottom: 8px }
+  #s-play { position: relative }
+  button.danger { background: #5a1f1f; color: #ffd6d6 }
+  button.on { background: #2fbf71; color: #05210f }
 </style>
 </head>
 <body>
@@ -68,7 +78,7 @@
 </section>
 
 <section id="s-play">
-  <div class="top"><b id="me"></b><span id="info"></span><span id="turn"></span></div>
+  <div class="top"><button id="pauseBtn" aria-label="Menu">⏸</button><b id="me"></b><span id="info"></span><span id="turn"></span></div>
   <div id="msg"></div>
   <div id="area">
     <div id="eight" hidden><span>Caçapa<br>da 8:</span><div id="pk"></div></div>
@@ -83,7 +93,13 @@
         <button id="hand" hidden>✋ Mover a branca</button>
       </div>
     </div>
-    <div id="ov"><div id="ovBig"></div><p id="ovTxt"></p><button id="ovBtn" class="pri big"></button></div>
+    <div id="ov"><div id="ovBig"></div><p id="ovTxt"></p><button id="ovBtn" class="pri big"></button><div id="levels" hidden></div></div>
+  </div>
+  <div id="menu" hidden>
+    <h2>Pausa</h2>
+    <button id="resume" class="pri big">▶ Continuar</button>
+    <button id="assist" class="big"></button>
+    <button id="quit" class="big danger">Sair da partida</button>
   </div>
 </section>
 <script src="/dist/controller.js"></script>

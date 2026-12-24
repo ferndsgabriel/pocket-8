@@ -50,7 +50,7 @@ export function host(room, { onMessage, onPlayers, onStatus = () => {} }) {
     onPlayers(list());
   }
   // celular que parou de mandar sinal (tela apagou, saiu do Wi-Fi) é desconectado
-  setInterval(() => players.forEach(p => p && Date.now() - p.conn.seen > 7000 && (drop(p.conn), p.conn.close())), 2000);
+  setInterval(() => players.forEach(p => p && Date.now() - p.conn.seen > 4000 && (drop(p.conn), p.conn.close())), 1000);
   start();
   return { send(m) { last = m; players.forEach(p => p?.conn.open && p.conn.send(m)); } };
 }

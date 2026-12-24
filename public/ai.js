@@ -34,8 +34,20 @@ function candidates(balls, s, c = balls[0]) {
   return out.sort((a, b) => b.score - a.score);
 }
 
+// err: erro de mira (rad) · pick: sorteia entre as N melhores · wild: chance de tacada sem pensar ·
+// pos: escolhe a tacada que deixa a próxima mais fácil e, sem encaçapada, a defesa que mais atrapalha
+export const LEVELS = {
+  noob: { name: 'Noob', err: 0.05, pick: 6, wild: 0.3, power: 0.35 },
+  iniciante: { name: 'Iniciante', err: 0.025, pick: 3, wild: 0.1, power: 0.2 },
+  casual: { name: 'Casual', err: 0.013, pick: 2, wild: 0, power: 0.1 },
+  experiente: { name: 'Experiente', err: 0.007, pick: 1, wild: 0, power: 0.05 },
+  jogador: { name: 'Jogador', err: 0.0035, pick: 1, wild: 0, power: 0.02, pos: true },
+  deus: { name: 'Deus', err: 0, pick: 1, wild: 0, power: 0, pos: true },
+};
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;   // ~N(0,1)
+
 export function simulate(balls, ang, power, maxT = 7) {
-  const bs = balls.map(b => ({ ...b })), v = speedOf(power), ev = [], pocketed = [];
+  const bs = balls.map(b => ({ ...b })), v = speedOf(power), ev = [], pocketed = [], into = {};
   Object.assign(bs[0], { vx: Math.cos(ang) * v, vy: Math.sin(ang) * v });
   let first = null;
   for (let t = 0; t < maxT && P.moving(bs); t += 0.001) {
@@ -43,14 +55,22 @@ export function simulate(balls, ang, power, maxT = 7) {
     P.step(bs, 0.001, ev, null);
     for (const e of ev) {
       if (e.type === 'ball' && first == null && (e.a === 0 || e.b === 0)) first = e.a || e.b;
-      if (e.type === 'pocket') pocketed.push(e.a);
+      if (e.type === 'pocket') { pocketed.push(e.a); into[e.a] = e.p; }
     }
   }
-  return { first, pocketed };
+  return { first, pocketed, into, balls: bs };
+}
+
+// tacada escolhida + o erro do nível (mira e força)
+export function plan(balls, s, level = 'casual') {
+  const L = LEVELS[level] || LEVELS.casual, p = think(balls, s, L);
+  p.ang += gauss() * L.err;
+  p.power = Math.max(0.05, Math.min(1, p.power * (1 + gauss() * L.power * 0.5)));
+  return p;
 }
 
 // → { place?: [x, y], ang, power, pocket? }
-export function plan(balls, s) {
+function think(balls, s, L) {
   if (s.breakShot) {                                                    // quebra: forte no ápice do triângulo
     const apex = balls.filter(b => b.on && b.id).reduce((a, b) => (b.x < a.x ? b : a));
     return { ang: Math.atan2(apex.y - balls[0].y, apex.x - balls[0].x), power: 1 };
@@ -67,16 +87,34 @@ export function plan(balls, s) {
     if (place) balls = balls.map(b => (b.id ? b : { ...b, x: place[0], y: place[1] }));
   }
   const tg = G.targets(s, balls), eight = G.onEight(s, balls, s.turn);
-  const legal = r => r.first != null && tg.includes(r.first) && !r.pocketed.includes(0) && (eight || !r.pocketed.includes(8));
-  for (const c of candidates(balls, s).slice(0, 6))
+  // sem falta; a 8 só pode cair na hora certa e na caçapa cantada
+  const legal = (r, pocket) => r.first != null && tg.includes(r.first) && !r.pocketed.includes(0) && (!r.pocketed.includes(8) || (eight && r.into[8] === pocket));
+  const nextScore = (bs, who) => candidates(bs, { ...s, turn: who }, bs[0])[0]?.score || 0;
+  const touch = id => { const b = balls[id]; return { place, ang: Math.atan2(b.y - balls[0].y, b.x - balls[0].x), power: 0.4 + Math.random() * 0.4, pocket: eight ? 0 : undefined }; };
+  if (Math.random() < L.wild && tg.length) return touch(tg[Math.random() * tg.length | 0]);   // sem pensar
+
+  const good = [];
+  for (const c of candidates(balls, s).slice(0, L.pos ? 8 : 6)) {
     for (const k of [1, 0.8, 1.3]) {
       const power = Math.min(1, c.power * k), r = simulate(balls, c.ang, power);
-      if (legal(r) && r.pocketed.includes(c.id)) return { place, ang: c.ang, power, pocket: c.pocket };
+      if (legal(r, c.pocket) && r.pocketed.includes(c.id)) { good.push({ place, ang: c.ang, power, pocket: c.pocket, next: L.pos ? nextScore(r.balls, s.turn) : 0 }); break; }
     }
-  // nada fácil: encosta numa bola válida sem cometer falta
+    if (good.length >= (L.pos ? 5 : L.pick)) break;
+  }
+  if (good.length) return L.pos ? good.sort((a, b) => b.next - a.next)[0] : good[Math.random() * good.length | 0];
+
+  // nada fácil: encosta numa bola válida sem falta (os melhores deixam o adversário sem tacada)
+  let safe = null;
   for (const id of tg) {
     const b = balls[id], ang = Math.atan2(b.y - balls[0].y, b.x - balls[0].x);
-    for (const power of [0.45, 0.6]) if (legal(simulate(balls, ang, power, 5))) return { place, ang, power, pocket: eight ? 0 : undefined };
+    for (const power of [0.35, 0.5, 0.7]) {
+      const r = simulate(balls, ang, power, 6);
+      if (!legal(r)) continue;
+      const opp = L.pos ? nextScore(r.balls, 1 - s.turn) : 0;
+      if (!safe || opp < safe.opp) safe = { place, ang, power, pocket: eight ? 0 : undefined, opp };
+      if (!L.pos) break;
+    }
+    if (safe && !L.pos) break;
   }
-  return { place, ang: Math.random() * Math.PI * 2, power: 0.5 };
+  return safe || { place, ang: Math.random() * Math.PI * 2, power: 0.5 };
 }

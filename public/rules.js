@@ -20,18 +20,16 @@ export function evaluate(s, shot, balls) {
   const me = s.turn, opp = 1 - me, g = s.groups[me];
   const pots = shot.pocketed.filter(id => id), scratch = shot.pocketed.includes(0), f = shot.firstHit;
   let foul = null;
-  if (f == null) foul = 'não acertou nenhuma bola';
-  else if (!s.breakShot) {
-    if (shot.onEight ? f !== 8 : g ? groupOf(f) !== g : f === 8) foul = 'acertou a bola errada primeiro';
-    else if (!pots.length && !shot.railAfter) foul = 'nenhuma bola tocou a tabela';
-  }
-  if (scratch) foul = 'a branca caiu';
+  // regra da casa: errar a encaçapada não é falta; só não acertar nada, acertar a bola errada ou a branca cair
+  if (f == null) foul = 'Não acertou nenhuma bola';
+  else if (!s.breakShot && (shot.onEight ? f !== 8 : g ? groupOf(f) !== g : f === 8)) foul = 'Acertou a bola errada primeiro';
+  if (scratch) foul = 'A branca caiu';
 
   const end = (w, why) => Object.assign(s, { winner: w, msg: why });
   if (pots.includes(8)) {
     if (s.breakShot) s.respot8 = true;                       // 8 na saída volta para a marca
     else if (!shot.onEight) return end(opp, 'A bola 8 caiu antes da hora');
-    else if (foul) return end(opp, `Falta na bola 8: ${foul}`);
+    else if (foul) return end(opp, `A bola 8 caiu, mas: ${foul.toLowerCase()}`);
     else if (s.called != null && shot.eightPocket !== s.called) return end(opp, 'A bola 8 caiu na caçapa errada');
     else return end(me, 'Bola 8 encaçapada!');
   }
@@ -47,7 +45,7 @@ export function evaluate(s, shot, balls) {
   s.kitchen = s.breakShot && scratch;
   s.breakShot = false;
   s.called = null;
-  if (foul) Object.assign(s, { turn: opp, ballInHand: true, msg: `Falta: ${foul}. Bola na mão para o adversário` });
+  if (foul) Object.assign(s, { turn: opp, ballInHand: true, msg: `${foul}: o adversário joga com a bola na mão` });
   else if (scored) s.msg = mine && !g ? `Encaçapou! Você joga com as ${GROUP_NAME[mine]}` : 'Encaçapou! Continua jogando';
   else Object.assign(s, { turn: opp, msg: 'Passou a vez' });
   return s;

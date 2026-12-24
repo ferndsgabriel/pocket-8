@@ -218,8 +218,11 @@ let balls = P.rack(), rules = G.newRules(0), players = [null, null];
 // Fases: lobby → count (contagem) → aim (posicionar, 30 s) → strike (barra de força) → shoot → moving → …
 let aim = 0, phase = 'lobby', gap = 0.03, charge = 0, mouseCharge = null, anim = null, spin = null, shot = null, acc = 0;
 const AIM_TIME = 80000, leaveTimers = [], LOBBY_MSG = 'Escaneie o QR com o celular para entrar';
-const BOT_NAME = '🤖 Computador';
-let botSlot = null, bot = null;                       // lugar do computador quando só 1 pessoa joga
+const BOT_NAME = 'Máquina';
+let botSlot = null, bot = null, botLevel = 'casual';  // lugar da máquina quando só 1 pessoa joga
+let paused = null, pauseT = 0, assist = [true, true]; // quem pausou (e quando) · assistência de mira de cada jogador
+const nowT = () => (paused != null ? pauseT : performance.now());   // relógio do jogo: parado na pausa
+function resume() { const d = performance.now() - pauseT; if (aimEnd) aimEnd += d; countEnd += d; paused = null; }
 let aimEnd = 0, aimLeft = AIM_TIME, qrHidden = false, countEnd = 0, countTotal = 0, countSub = '', placeT = null;
 rules.msg = LOBBY_MSG;
 const timerOn = () => players.some(Boolean);          // sem celular (mouse) não tem cronômetro
@@ -281,7 +284,7 @@ function lockAim(auto) {
 }
 
 function shoot(power, sx = 0, sy = 0) {
-  if (phase !== 'aim' && phase !== 'strike') return;
+  if ((phase !== 'aim' && phase !== 'strike') || paused != null) return;
   const c = balls[0];
   if (rules.ballInHand && !okCue(c.x, c.y)) return banner('Posição inválida para a branca', 'small');
   const eight = G.onEight(rules, balls, rules.turn);
@@ -328,9 +331,11 @@ function endShot() {
   }
   if (rules.respot8) { spot(8, P.FOOT.x, P.FOOT.y, (x, y) => free(x, y, 8)); rules.respot8 = false; }
   if (!balls[0].on) spot(0, P.HEAD_X - (rules.kitchen ? 0.12 : 0), 0, okCue);
-  if (rules.winner != null) { phase = 'over'; banner(`🏆 ${nameOf(rules.winner)} venceu!`); }
-  else if (rules.turn !== shooter) startCount(3, `${foul ? `Falta de ${nameOf(shooter)}! · ` : ''}Vez de ${nameOf(rules.turn)}`);
-  else startAim();
+  if (rules.winner != null) { phase = 'over'; banner(`🏆 ${nameOf(rules.winner)} venceu!`, '', 4000); }
+  else {
+    startAim();                                             // sem contagem entre as jogadas: só avisa de quem é a vez
+    if (rules.turn !== shooter) { banner(`Vez ${deName(rules.turn)}`, 'small'); sfx.turn(); }
+  }
   hud(); sendState();
 }
 
@@ -344,27 +349,32 @@ function resetTable(first, msg) {
   if (msg) rules.msg = msg;
   aim = 0;
 }
-// Nova partida: contagem de 5 s; quem perdeu a anterior quebra. Com 1 pessoa só, o computador joga contra.
-function newMatch() {
+// Nova partida: contagem de 5 s; quem perdeu a anterior quebra. Com 1 pessoa só, a máquina joga contra (no nível escolhido).
+function newMatch(level) {
   const n = players.filter(Boolean).length;
   resetTable(rules.winner != null ? 1 - rules.winner : 0);
   botSlot = n === 1 ? players.findIndex(p => !p) : null;
-  startCount(5, botSlot != null ? `Você contra o ${BOT_NAME}` : 'Prepare-se!');
+  if (AI.LEVELS[level]) botLevel = level;
+  paused = null;
+  startCount(5, botSlot != null ? `Você contra a Máquina · ${AI.LEVELS[botLevel].name}` : 'Prepare-se!');
   hud(); sendState();
 }
-function toLobby(msg) { resetTable(0, msg); phase = 'lobby'; botSlot = null; hud(); sendState(); }
+function toLobby(msg) {
+  resetTable(0, msg); phase = 'lobby'; botSlot = null; paused = null;
+  banner(msg, '', 4000);
+  hud(); sendState();
+}
 
-// Vez do computador: pensa um pouco, gira o taco até a mira escolhida, puxa e taca
+// Vez da máquina: pensa um pouco, gira o taco até a mira escolhida, puxa e taca
 function botTick(dt) {
   if (phase !== 'aim' || botSlot == null || rules.turn !== botSlot) return void (bot = null);
   bot ||= { t: 0, pull: 0 };
   bot.t += dt;
   if (bot.t < 1.4) return;
   if (!bot.plan) {
-    const p = bot.plan = AI.plan(balls, rules);
+    const p = bot.plan = AI.plan(balls, rules, botLevel);   // já vem com o erro do nível
     if (p.place && okCue(...p.place)) Object.assign(balls[0], { x: p.place[0], y: p.place[1] });
     if (p.pocket != null && G.onEight(rules, balls, rules.turn)) rules.called = p.pocket;
-    p.ang += (Math.random() + Math.random() + Math.random() - 1.5) * 0.014;   // erra de vez em quando
     sendState();
     return;
   }
@@ -392,9 +402,9 @@ function sendState() {
   send({
     t: 'state', turn: rules.turn, groups: rules.groups, ballInHand: rules.ballInHand, kitchen: rules.kitchen,
     called: rules.called, winner: rules.winner, msg: rules.msg, phase, players: players.map(p => !!p),
-    timeLeft: phase === 'aim' && aimEnd ? Math.max(0, (aimEnd - performance.now()) / 1000) : null,
-    countLeft: phase === 'count' ? Math.max(0, (countEnd - performance.now()) / 1000) : null, countTotal, countSub,
-    aim, names: [0, 1].map(nameOf), bot: botSlot,
+    timeLeft: phase === 'aim' && aimEnd ? Math.max(0, (aimEnd - nowT()) / 1000) : null,
+    countLeft: phase === 'count' ? Math.max(0, (countEnd - nowT()) / 1000) : null, countTotal, countSub,
+    aim, names: [0, 1].map(nameOf), bot: botSlot, level: botLevel, paused, assist,
     balls: phase === 'shoot' || phase === 'moving' ? null : balls.filter(b => b.on).map(b => [b.id, +b.x.toFixed(4), +b.y.toFixed(4)]),
     onEight: [0, 1].map(p => G.onEight(rules, balls, p)), left: { solid: G.left(balls, 'solid'), stripe: G.left(balls, 'stripe') },
   });
@@ -403,7 +413,16 @@ function sendState() {
 function onMessage(m) {
   if (m.t === 'players') return onPlayers(m.list);
   if (m.p == null) return;
-  if (m.t === 'start' || m.t === 'restart') return (phase === 'lobby' || phase === 'over') && newMatch();
+  if (m.t === 'start' || m.t === 'restart') return (phase === 'lobby' || phase === 'over') && newMatch(m.level);
+  // menu de pausa do celular (vale para qualquer um dos dois)
+  if (m.t === 'bye') return phase === 'lobby' ? null : toLobby(`${nameOf(m.p)} saiu: partida encerrada`);
+  if (m.t === 'assist') { assist[m.p] = !!m.on; return sendState(); }
+  if (m.t === 'pause') {
+    if (m.on && paused == null && phase !== 'lobby' && phase !== 'over') { paused = m.p; pauseT = performance.now(); }
+    else if (!m.on && paused === m.p) resume();
+    return sendState();
+  }
+  if (paused != null) return;
   if (m.p !== rules.turn && (players[rules.turn] || rules.turn === botSlot)) return;   // só o jogador da vez
   if (m.t === 'aimTo' && phase === 'aim') aim = +m.a || 0;   // taco girado na tela do celular
   else if (m.t === 'aim' && phase === 'aim') aim -= m.d;
@@ -419,38 +438,37 @@ function onMessage(m) {
   else if (m.t === 'call' && G.onEight(rules, balls, rules.turn)) { rules.called = m.pocket; sendState(); }
 }
 
-// Se alguém sai e não volta em 8 s (tela apagou, Wi-Fi caiu…), a partida é encerrada.
+// Celular caiu e não voltou em 3 s (tela apagou, Wi-Fi caiu…): a partida é encerrada. Fechar o controle encerra na hora.
 function onPlayers(list) {
   const prev = players;
   players = list;
   [0, 1].forEach(p => {
     if (players[p]) return clearTimeout(leaveTimers[p]);
     if (!prev[p]) return;
+    if (paused === p) resume();
+    if (phase === 'lobby') return;
     banner(`${prev[p].name} desconectou…`, 'small');
-    leaveTimers[p] = setTimeout(() => {
-      if (players[p]) return;
-      toLobby(`${prev[p].name} saiu: partida encerrada`);
-      banner(rules.msg, 'small');
-    }, 8000);
+    leaveTimers[p] = setTimeout(() => !players[p] && phase !== 'lobby' && toLobby(`${prev[p].name} saiu: partida encerrada`), 3000);
   });
-  if (botSlot != null && players[botSlot]) {          // alguém entrou no meio: assume o lugar do computador
-    banner(`${players[botSlot].name} assumiu o lugar do computador`, 'small');
+  if (botSlot != null && players[botSlot]) {          // alguém entrou no meio: assume o lugar da máquina
+    banner(`${players[botSlot].name} assumiu o lugar da Máquina`, 'small');
     botSlot = null; bot = null;
   }
   if (phase === 'aim' && timerOn() && !aimEnd) aimEnd = performance.now() + AIM_TIME;
   if (phase === 'lobby' && players.every(Boolean)) return newMatch();   // os 2 entraram: começa a contagem
-  rules.msg = phase === 'lobby' ? (players.some(Boolean) ? 'Esperando o 2º jogador… ou jogue contra o computador pelo celular' : LOBBY_MSG) : rules.msg;
+  rules.msg = phase === 'lobby' ? (players.some(Boolean) ? 'Esperando o 2º jogador… ou jogue contra a Máquina pelo celular' : LOBBY_MSG) : rules.msg;
   hud(); sendState();
 }
 
 /* ---------------- HUD ---------------- */
 const nameOf = p => players[p]?.name || (p === botSlot ? BOT_NAME : `Jogador ${p + 1}`);
+const deName = p => (p === botSlot && !players[p] ? 'da Máquina' : `de ${nameOf(p)}`);
 const chip = id => `<i class="${id > 8 ? 'st' : id === 8 ? 'b8' : ''}" style="--c:${colorOf(id)}"></i>`;
 function hud() {
   [0, 1].forEach(p => {
     const el = $('#p' + p), g = rules.groups[p];
     el.classList.toggle('on', rules.turn === p && rules.winner == null && phase !== 'lobby');
-    el.querySelector('.name').textContent = nameOf(p);
+    el.querySelector('.name').textContent = nameOf(p) + (p === botSlot ? ` · ${AI.LEVELS[botLevel].name}` : '');
     el.querySelector('.status').textContent = !players[p] && p !== botSlot ? 'Aguardando celular…' : G.onEight(rules, balls, p) ? 'Na bola 8!' : g ? G.GROUP_NAME[g] : 'Mesa aberta';
     el.querySelector('.balls').innerHTML = g ? (G.onEight(rules, balls, p) ? [8] : balls.filter(b => b.on && b.id && G.groupOf(b.id) === g).map(b => b.id)).map(chip).join('') : '';
   });
@@ -461,10 +479,10 @@ function hud() {
   $('#join').classList.toggle('hide', qrHidden || n === 2 || (n === 1 && phase !== 'lobby'));
 }
 let bannerT;
-function banner(text, cls = '') {
+function banner(text, cls = '', ms = 2200) {
   const b = $('#banner');
   b.textContent = text; b.className = 'show ' + cls;
-  clearTimeout(bannerT); bannerT = setTimeout(() => (b.className = ''), 2200);
+  clearTimeout(bannerT); bannerT = setTimeout(() => (b.className = ''), ms);
 }
 
 /* ---------------- som (sintetizado) ---------------- */
@@ -476,19 +494,42 @@ const soundHint = () => soundOn() && $('#sound')?.remove();
 if (AC) AC.onstatechange = soundHint;
 soundHint();
 addEventListener('keydown', () => AC?.resume());
-function tone(f, d, v, type = 'sine') {
-  if (!soundOn() || v < 0.01) return;
-  const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.6, t + d);
-  g.gain.setValueAtTime(Math.min(v, 0.7), t); g.gain.exponentialRampToValueAtTime(1e-4, t + d);
-  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d);
+// tudo passa por um compressor (mais encorpado, sem estourar)
+const master = AC && AC.createDynamicsCompressor();
+if (master) { master.threshold.value = -18; master.ratio.value = 4; master.connect(AC.destination); }
+function tone(f, d, v, type = 'sine', t0 = 0, drop = 0.6) {
+  if (!soundOn() || v < 0.005) return;
+  const t = AC.currentTime + t0, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * drop, t + d);
+  g.gain.setValueAtTime(Math.min(v, 0.8), t); g.gain.exponentialRampToValueAtTime(1e-4, t + d);
+  o.connect(g).connect(master); o.start(t); o.stop(t + d);
 }
-const limit = () => { const n = performance.now(); if (n - lastSound < 12) return false; lastSound = n; return true; };
+// ruído filtrado: estalos de bola, baques de tabela, chocalho da caçapa
+let noiseBuf = null;
+function noise(d, freq, q, v, type = 'bandpass', t0 = 0) {
+  if (!soundOn() || v < 0.005) return;
+  if (!noiseBuf) {
+    noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+    const ch = noiseBuf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+  }
+  const t = AC.currentTime + t0, s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(Math.min(v, 0.9), t); g.gain.exponentialRampToValueAtTime(1e-4, t + d);
+  s.connect(f).connect(g).connect(master); s.start(t, Math.random() * 0.8); s.stop(t + d);
+}
+const limit = () => { const n = performance.now(); if (n - lastSound < 15) return false; lastSound = n; return true; };
+const vol = (v, full) => Math.min(1, v / full) ** 1.3;          // velocidade do choque → volume
 const sfx = {
-  ball: v => limit() && tone(2600 + Math.random() * 600, 0.045, v * 0.18),
-  rail: v => limit() && tone(140, 0.09, v * 0.12, 'triangle'),
-  pocket: () => { tone(110, 0.25, 0.5, 'triangle'); tone(70, 0.35, 0.4); },
-  cue: v => tone(900, 0.03, 0.15 + v * 0.04, 'square'),
+  ball: v => limit() && (noise(0.05, 3400 + Math.random() * 900, 5, vol(v, 3) * 0.9), tone(1900 + Math.random() * 300, 0.03, vol(v, 3) * 0.25, 'sine', 0, 0.9)),
+  rail: v => limit() && (noise(0.12, 380, 1.2, vol(v, 2.5) * 0.8, 'lowpass'), tone(110, 0.1, vol(v, 2.5) * 0.35, 'triangle')),
+  pocket: () => {
+    noise(0.22, 260, 1, 0.8, 'lowpass'); tone(85, 0.25, 0.45, 'sine', 0, 0.7);
+    [0.07, 0.14, 0.23, 0.34].forEach((t0, i) => noise(0.06, 900 + Math.random() * 400, 3, 0.35 / (i + 1), 'bandpass', t0));
+  },
+  cue: v => { noise(0.04, 1700, 2.5, 0.35 + vol(v, 6) * 0.5); tone(620, 0.04, 0.25 + vol(v, 6) * 0.2, 'sine', 0, 0.8); },
+  tick: () => tone(880, 0.09, 0.22, 'sine', 0, 0.98),
+  turn: () => { tone(660, 0.12, 0.2, 'sine', 0, 1); tone(990, 0.18, 0.18, 'sine', 0.1, 1); },
 };
 
 /* ---------------- mouse/teclado (teste sem celular) ---------------- */
@@ -529,8 +570,9 @@ addEventListener('keydown', e => {
 const timerEl = $('#timer'), countEl = $('#count');
 const clock = new THREE.Clock(), STEP = 1 / 1000, q = new THREE.Quaternion(), axis = new THREE.Vector3();
 function frame() {
-  const dt = Math.min(clock.getDelta(), 0.1);   // física em tempo real mesmo a 10 fps (projetor fraco)
-  if (phase === 'shoot') {
+  const dt = Math.min(clock.getDelta(), 0.1);               // física em tempo real mesmo a 10 fps
+  if (paused != null) {                                     // pausa: congela o jogo (os cronômetros usam nowT)
+  } else if (phase === 'shoot') {
     anim.t += dt;
     gap = anim.from * Math.max(0, 1 - anim.t / 0.08);
     if (anim.t >= 0.08) {
@@ -548,21 +590,21 @@ function frame() {
     const pull = mouseCharge != null ? Math.min(1, (performance.now() - mouseCharge) / 1200) : charge;
     gap += (0.025 + pull * 0.22 - gap) * Math.min(1, dt * 18);
   }
-  // contagem (1, 2, 3…) antes da partida e a cada troca de jogador
-  if (phase === 'count' && performance.now() >= countEnd) { startAim(); hud(); sendState(); }
-  const num = phase === 'count' ? String(Math.min(countTotal, Math.floor(countTotal - (countEnd - performance.now()) / 1000) + 1)) : '';
+  // contagem 1‥5 no início da partida (ou aviso de pausa)
+  if (phase === 'count' && paused == null && performance.now() >= countEnd) { startAim(); hud(); sendState(); }
+  const num = paused != null ? '⏸' : phase === 'count' ? String(Math.min(countTotal, Math.floor(countTotal - (countEnd - nowT()) / 1000) + 1)) : '';
   if (countEl.dataset.n !== num) {
     countEl.dataset.n = num;
     countEl.className = num ? 'show' : '';
     countEl.innerHTML = num ? '<b></b><span></span>' : '';
-    if (num) { countEl.firstChild.textContent = num; countEl.lastChild.textContent = countSub; sfx.cue(1); }
+    if (num) { countEl.firstChild.textContent = num; countEl.lastChild.textContent = paused != null ? `Pausado por ${nameOf(paused)}` : countSub; if (paused == null) sfx.tick(); }
   }
-  botTick(dt);
+  if (paused == null) botTick(dt);
   // cronômetro da etapa de mirar (o computador não tem)
   const botTurn = botSlot != null && rules.turn === botSlot;
   if (phase === 'aim' && (!timerOn() || botTurn)) aimEnd = 0;
-  if (phase === 'aim' && aimEnd && performance.now() > aimEnd) lockAim(true);
-  const left = phase === 'aim' && aimEnd ? Math.ceil(Math.max(0, aimEnd - performance.now()) / 1000) : null;
+  if (phase === 'aim' && aimEnd && paused == null && performance.now() > aimEnd) lockAim(true);
+  const left = phase === 'aim' && aimEnd ? Math.ceil(Math.max(0, aimEnd - nowT()) / 1000) : null;
   const tt = phase === 'strike' ? 'TACADA!' : botTurn && phase === 'aim' ? 'pensando…' : left != null ? `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}` : '';
   if (timerEl.textContent !== tt) { timerEl.textContent = tt; timerEl.classList.toggle('low', left != null && left <= 10); }
   draw(dt);
@@ -612,7 +654,9 @@ function draw(dt) {
   }
 
   // mira: linha até o ponto de contato + anel na bola que vai ser tocada (branco = vale, vermelho = falta)
-  const pr = aiming && c.on ? P.predict(balls, aim) : null, valid = new Set(phase === 'lobby' || phase === 'over' ? [] : G.targets(rules, balls));
+  // assistência de mira: liga/desliga no menu de pausa de cada celular (na vez da máquina, vale a do humano)
+  const who = rules.turn === botSlot ? 1 - botSlot : rules.turn, assistOn = !players[who] || assist[who] !== false;
+  const pr = aiming && c.on && assistOn ? P.predict(balls, aim) : null, valid = new Set(phase === 'lobby' || phase === 'over' ? [] : G.targets(rules, balls));
   setBeam(aimBeam, pr?.cue[0], pr?.cue[1]);
   ghost.visible = !!pr?.ghost;
   if (ghost.visible) ghost.position.set(pr.ghost[0], R, pr.ghost[1]);
@@ -623,12 +667,6 @@ function draw(dt) {
     hitRing.material.color.setHex(valid.has(pr.hit) ? 0xffffff : 0xff4d4d);
     hitRing.material.opacity = 0.65 + Math.sin(performance.now() / 160) * 0.3;
   }
-  // bolas da vez com a cor normal; as outras escurecem
-  const k = Math.min(1, dt * 8);
-  meshes.forEach((m, i) => {
-    const want = !i || !valid.size || valid.has(i) ? 1 : 0.2, col = m.material.color;
-    if (Math.abs(col.r - want) > 1e-3) col.setScalar(col.r + (want - col.r) * k);
-  });
   callRing.visible = rules.called != null;
   if (callRing.visible) { const p = P.POCKETS[rules.called]; callRing.position.set(p.x, 0.005, p.y); callRing.scale.setScalar(1.25); }
 

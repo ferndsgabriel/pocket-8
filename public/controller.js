@@ -2,6 +2,7 @@
 // Endereço: /<sala>/c (vem do QR da mesa). A conexão é direta com a mesa (WebRTC).
 import { Peer } from 'peerjs';
 import { peerId, ROOM_RE } from './net.js';
+import { LEVELS } from './ai.js';
 
 const $ = s => document.querySelector(s);
 const pid = localStorage.pid || (localStorage.pid = Math.random().toString(36).slice(2));
@@ -19,6 +20,9 @@ const show = id => document.querySelectorAll('section').forEach(s => s.classList
 const mine = () => st && slot >= 0 && st.winner == null && (st.turn === slot || (!st.players[st.turn] && st.bot !== st.turn));
 const myPhase = () => (mine() && AIM.includes(st.phase) ? st.phase : null);
 const nameOf = p => st.names?.[p] || `J${p + 1}`;
+const deName = p => (p === st.bot && !st.players[p] ? 'da Máquina' : `de ${nameOf(p)}`);
+let quit = false, levelsOpen = false;
+const assistOn = () => localStorage.assist !== '0';
 const clock = t => `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`;
 const setText = (el, v) => { v = String(v); if (el.textContent !== v) el.textContent = v; };
 
@@ -26,6 +30,7 @@ $('#name').value = localStorage.pname || '';
 if (!ROOM_RE.test(room)) { status('Escaneie o QR code que aparece na mesa.'); $('#join').hidden = true; }
 $('#join').onsubmit = e => {
   e.preventDefault();
+  quit = false; full = false;
   localStorage.pname = $('#name').value.trim();
   $('#join button').disabled = true;
   connect(); wake();
@@ -34,7 +39,7 @@ $('#join').onsubmit = e => {
 /* ---------- conexão ---------- */
 function onMsg(m) {
   if (!m || typeof m !== 'object') return;
-  if (m.t === 'welcome') { slot = m.slot; show('s-play'); resize(); render(); }
+  if (m.t === 'welcome') { slot = m.slot; show('s-play'); resize(); send({ t: 'assist', on: assistOn() }); render(); }
   else if (m.t === 'full') { full = true; status('Mesa cheia: já tem 2 jogadores.'); show('s-join'); }
   else if (m.t === 'state') {
     const now = performance.now();
@@ -50,7 +55,7 @@ function onMsg(m) {
 let retryT = null;
 function connect() {
   clearTimeout(retryT);
-  if (full) return;
+  if (full || quit) return;
   peer?.destroy();
   status('Conectando à mesa…');
   const p = peer = new Peer({ debug: 0 });
@@ -63,12 +68,31 @@ function connect() {
   p.on('error', e => retry(e.type === 'peer-unavailable' ? 'Mesa não encontrada: confira se ela está aberta. Tentando de novo…' : `Sem conexão (${e.type}). Tentando de novo…`));
 }
 function retry(msg) {
-  if (full || retryT) return;
+  if (full || quit || retryT) return;
   status(msg);
   if (slot >= 0) show('s-join');
   retryT = setTimeout(() => { retryT = null; connect(); }, 2500);
 }
-setInterval(() => send({ t: 'ping' }), 2000);
+setInterval(() => send({ t: 'ping' }), 1000);
+addEventListener('pagehide', () => send({ t: 'bye' }));   // fechou o controle: a mesa encerra na hora
+
+/* ---------- menu de pausa: continuar, assistência de mira, sair ---------- */
+function menu(open) {
+  $('#menu').hidden = !open;
+  send({ t: 'pause', on: open });
+  render();
+}
+$('#pauseBtn').onclick = () => menu(true);
+$('#resume').onclick = () => menu(false);
+$('#assist').onclick = () => { localStorage.assist = assistOn() ? '0' : '1'; send({ t: 'assist', on: assistOn() }); render(); };
+$('#quit').onclick = () => {
+  send({ t: 'bye' });
+  quit = true; $('#menu').hidden = true;
+  setTimeout(() => { link?.close(); peer?.destroy(); link = null; }, 300);
+  slot = -1; st = null;
+  show('s-join'); $('#join button').disabled = false;
+  status('Você saiu da partida. Para voltar, toque em "Entrar na mesa".');
+};
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && !link && localStorage.pname && slot >= 0 && connect());
 
 /* ---------- mira: arrastar no feltro gira o taco ---------- */
@@ -152,7 +176,18 @@ document.querySelectorAll('[data-fine]').forEach(b => {
   b.onpointerup = b.onpointerleave = b.onpointercancel = end;
 });
 $('#hand').onclick = () => { hand = !hand; render(); };
-$('#ovBtn').onclick = () => send({ t: 'start' });
+// sozinho na sala: escolhe o nível da máquina antes de começar
+const HINT = { noob: 'erra muito', iniciante: 'aprendendo', casual: 'tranquilo', experiente: 'acerta bastante', jogador: 'joga posição', deus: 'quase impossível' };
+Object.entries(LEVELS).forEach(([k, L]) => {
+  const b = document.createElement('button');
+  b.innerHTML = `${L.name}<small>${HINT[k]}</small>`;
+  b.onclick = () => { levelsOpen = false; send({ t: 'start', level: k }); render(); };
+  $('#levels').appendChild(b);
+});
+$('#ovBtn').onclick = () => {
+  if (st.players.filter(Boolean).length === 1) { levelsOpen = true; render(); }
+  else send({ t: 'start' });
+};
 ['↖', '↑', '↗', '↙', '↓', '↘'].forEach((s, i) => {
   const b = document.createElement('button');
   b.textContent = s;
@@ -172,13 +207,20 @@ function render() {
   setText($('#msg'), st.msg || '');
 
   let big = '', txt = '', btn = '';
-  if (st.phase === 'lobby') { big = '🎱'; txt = n === 1 ? 'Esperando o 2º jogador… ou jogue contra o computador' : '2/2 jogadores na mesa'; btn = n === 1 ? '🤖 Jogar contra o computador' : 'Iniciar partida'; }
-  else if (st.phase === 'over') { big = st.winner === slot ? '🏆' : '🎱'; txt = `${nameOf(st.winner)} venceu!`; btn = 'Nova partida'; }
+  const idle = st.phase === 'lobby' || st.phase === 'over';
+  if (!idle) levelsOpen = false;
+  if (st.paused != null && st.paused !== slot) { big = '⏸'; txt = `Pausado por ${nameOf(st.paused)}`; }
+  else if (st.phase === 'lobby') { big = '🎱'; txt = levelsOpen ? 'Escolha o nível da Máquina' : n === 1 ? 'Esperando o 2º jogador… ou jogue contra a Máquina' : '2/2 jogadores na mesa'; btn = n === 1 ? 'Jogar contra a Máquina' : 'Iniciar partida'; }
+  else if (st.phase === 'over') { big = st.winner === slot ? '🏆' : '🎱'; txt = levelsOpen ? 'Escolha o nível da Máquina' : `${nameOf(st.winner)} venceu!`; btn = n === 1 ? 'Jogar de novo' : 'Nova partida'; }
   else if (st.phase === 'count') txt = st.countSub || '';
-  else if (!ph) { big = AIM.includes(st.phase) ? '👀' : '⏳'; txt = AIM.includes(st.phase) ? `Vez de ${nameOf(st.turn)}` : 'Bolas rolando…'; }
+  else if (!ph) { big = AIM.includes(st.phase) ? '👀' : '⏳'; txt = AIM.includes(st.phase) ? `Vez ${deName(st.turn)}` : 'Bolas rolando…'; }
   $('#ov').classList.toggle('on', st.phase === 'count' || !!txt);
-  if (st.phase !== 'count') setText($('#ovBig'), big);
+  if (st.phase !== 'count' || big) setText($('#ovBig'), levelsOpen ? '' : big);
   setText($('#ovTxt'), txt);
+  $('#levels').hidden = !(levelsOpen && idle);
+  if (levelsOpen) btn = '';
+  setText($('#assist'), `Assistência de mira: ${assistOn() ? 'ligada' : 'desligada'}`);
+  $('#assist').classList.toggle('on', assistOn());
   $('#ovBtn').hidden = !btn;
   setText($('#ovBtn'), btn);
 
@@ -253,7 +295,7 @@ function loop() {
   requestAnimationFrame(loop);
   if (!st || slot < 0) return;
   const now = performance.now(), ph = myPhase();
-  if (st.phase === 'count') {
+  if (st.phase === 'count' && st.paused == null) {
     const left = Math.max(0, countEnd - now) / 1000;
     setText($('#ovBig'), Math.min(st.countTotal, Math.floor(st.countTotal - left) + 1));
   }
