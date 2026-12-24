@@ -198,7 +198,8 @@ const beam = (color, opacity) => {
   const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
   m.renderOrder = 2; scene.add(m); return m;
 };
-const aimBeam = beam(0xffffff, 0.55);      // só até onde a branca toca: não mostra para onde as bolas vão
+const aimBeam = beam(0xffffff, 0.55);                                   // assistente de mira: até onde a branca toca
+const objBeam = beam(0xffd54a, 0.8), afterBeam = beam(0x7fd3ff, 0.55), bankBeam = beam(0xffffff, 0.3);   // assistente de direção
 function setBeam(m, a, b, w = 0.005) {
   if (!a || !b) return void (m.visible = false);
   const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
@@ -220,7 +221,8 @@ let aim = 0, phase = 'lobby', gap = 0.03, charge = 0, mouseCharge = null, anim =
 const AIM_TIME = 80000, leaveTimers = [], LOBBY_MSG = 'Escaneie o QR com o celular para entrar';
 const BOT_NAME = 'Máquina';
 let botSlot = null, bot = null, botLevel = 'casual';  // lugar da máquina quando só 1 pessoa joga
-let paused = null, pauseT = 0, assist = [true, true]; // quem pausou (e quando) · assistência de mira de cada jogador
+// quem pausou (e quando) · assistentes de cada jogador: mira (onde a branca toca) e direção (para onde as bolas vão)
+let paused = null, pauseT = 0, assist = [{ aim: true, dir: false }, { aim: true, dir: false }];
 const nowT = () => (paused != null ? pauseT : performance.now());   // relógio do jogo: parado na pausa
 function resume() { const d = performance.now() - pauseT; if (aimEnd) aimEnd += d; countEnd += d; paused = null; }
 let aimEnd = 0, aimLeft = AIM_TIME, qrHidden = false, countEnd = 0, countTotal = 0, countSub = '', placeT = null;
@@ -416,7 +418,7 @@ function onMessage(m) {
   if (m.t === 'start' || m.t === 'restart') return (phase === 'lobby' || phase === 'over') && newMatch(m.level);
   // menu de pausa do celular (vale para qualquer um dos dois)
   if (m.t === 'bye') return phase === 'lobby' ? null : toLobby(`${nameOf(m.p)} saiu: partida encerrada`);
-  if (m.t === 'assist') { assist[m.p] = !!m.on; return sendState(); }
+  if (m.t === 'assist') { assist[m.p] = { aim: !!m.aim, dir: !!m.dir }; hud(); return sendState(); }
   if (m.t === 'pause') {
     if (m.on && paused == null && phase !== 'lobby' && phase !== 'over') { paused = m.p; pauseT = performance.now(); }
     else if (!m.on && paused === m.p) resume();
@@ -470,6 +472,8 @@ function hud() {
     el.classList.toggle('on', rules.turn === p && rules.winner == null && phase !== 'lobby');
     el.querySelector('.name').textContent = nameOf(p) + (p === botSlot ? ` · ${AI.LEVELS[botLevel].name}` : '');
     el.querySelector('.status').textContent = !players[p] && p !== botSlot ? 'Aguardando celular…' : G.onEight(rules, balls, p) ? 'Na bola 8!' : g ? G.GROUP_NAME[g] : 'Mesa aberta';
+    const A = players[p] && p !== botSlot ? assist[p] : {};
+    el.querySelector('.tags').innerHTML = (A.aim ? '<b>Mira</b>' : '') + (A.dir ? '<b class="dir">Direção</b>' : '');
     el.querySelector('.balls').innerHTML = g ? (G.onEight(rules, balls, p) ? [8] : balls.filter(b => b.on && b.id && G.groupOf(b.id) === g).map(b => b.id)).map(chip).join('') : '';
   });
   $('#msg').textContent = rules.msg;
@@ -654,13 +658,16 @@ function draw(dt) {
   }
 
   // mira: linha até o ponto de contato + anel na bola que vai ser tocada (branco = vale, vermelho = falta)
-  // assistência de mira: liga/desliga no menu de pausa de cada celular (na vez da máquina, vale a do humano)
-  const who = rules.turn === botSlot ? 1 - botSlot : rules.turn, assistOn = !players[who] || assist[who] !== false;
-  const pr = aiming && c.on && assistOn ? P.predict(balls, aim) : null, valid = new Set(phase === 'lobby' || phase === 'over' ? [] : G.targets(rules, balls));
-  setBeam(aimBeam, pr?.cue[0], pr?.cue[1]);
-  ghost.visible = !!pr?.ghost;
+  // assistentes do jogador da vez (cada um liga/desliga no menu do celular; na vez da máquina, valem os do humano)
+  const who = rules.turn === botSlot ? 1 - botSlot : rules.turn, A = players[who] ? assist[who] : { aim: true, dir: false };
+  const pr = aiming && c.on && (A.aim || A.dir) ? P.predict(balls, aim) : null, valid = new Set(phase === 'lobby' || phase === 'over' ? [] : G.targets(rules, balls));
+  setBeam(aimBeam, A.aim && pr?.cue[0], pr?.cue[1]);
+  setBeam(objBeam, A.dir && pr?.obj?.[0], pr?.obj?.[1], 0.007);         // bola tocada → para onde vai
+  setBeam(afterBeam, A.dir && pr?.after?.[0], pr?.after?.[1]);          // branca depois do choque
+  setBeam(bankBeam, A.dir && pr && pr.hit == null && pr.cue[1], pr?.cue[2]);   // branca depois da tabela
+  ghost.visible = A.aim && !!pr?.ghost;
   if (ghost.visible) ghost.position.set(pr.ghost[0], R, pr.ghost[1]);
-  hitRing.visible = pr?.hit != null;
+  hitRing.visible = A.aim && pr?.hit != null;
   if (hitRing.visible) {
     const b = balls[pr.hit];
     hitRing.position.set(b.x, 0.004, b.y);

@@ -14,7 +14,14 @@
   .pl.on { border-color: #ffd54a; box-shadow: 0 0 0 2px rgba(255,213,74,.25) }
   #p1 { text-align: right }
   .name { font-weight: 700; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-  .status { opacity: .7; font-size: 13px; margin: 1px 0 5px }
+  .row { display: flex; align-items: center; gap: 6px; margin: 1px 0 5px }
+  #p1 .row { flex-direction: row-reverse }
+  .status { opacity: .7; font-size: 13px }
+  /* assistentes que o jogador está usando */
+  .tags { display: flex; gap: 4px }
+  .tags b { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 8px; background: #e8eaed; color: #111; opacity: .55 }
+  .tags b.dir { background: #ffd54a }
+  .pl.on .tags b { opacity: 1 }
   .balls { display: flex; gap: 4px; min-height: 20px }
   #p1 .balls { justify-content: flex-end }
   .balls i { width: 20px; height: 20px; border-radius: 50%; background: var(--c); box-shadow: inset -3px -3px 5px rgba(0,0,0,.35) }
@@ -60,9 +67,9 @@
     })();
   </script>
   <div id="hud">
-    <div class="pl" id="p0"><div class="name"></div><div class="status"></div><div class="balls"></div></div>
+    <div class="pl" id="p0"><div class="name"></div><div class="row"><div class="status"></div><div class="tags"></div></div><div class="balls"></div></div>
     <div id="center"><div id="msg"></div><div id="timer"></div></div>
-    <div class="pl" id="p1"><div class="name"></div><div class="status"></div><div class="balls"></div></div>
+    <div class="pl" id="p1"><div class="name"></div><div class="row"><div class="status"></div><div class="tags"></div></div><div class="balls"></div></div>
   </div>
   <div id="banner"></div>
   <div id="count"></div>

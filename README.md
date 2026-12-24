@@ -19,12 +19,14 @@ Os celulares conectam direto na mesa (WebRTC). Funciona melhor com todos no mesm
 | Efeito | Toque na bolinha branca embaixo (em cima = segue, embaixo = volta, lados = efeito na tabela). Dois toques zeram |
 | Bola na mão | Aperte **✋ Mover a branca** e arraste no feltro |
 | Bola 8 | Escolha a caçapa nas setas (ou ela é cantada pela mira) |
-| Pausa (⏸) | Para o jogo e o relógio. No menu: **Continuar**, **Assistência de mira** (liga/desliga a linha e o anel) e **Sair da partida** |
+| Pausa (⏸) | Para o jogo e o relógio. No menu: **Continuar**, **Assistente de mira**, **Assistente de direção** (cada jogador liga ou desliga os seus) e **Sair da partida**. Na vez do adversário, o celular mostra quais assistentes ele está usando |
 | Alguém saiu | Sair pelo menu ou fechar o controle encerra a partida na hora; se o celular perder a conexão, em poucos segundos |
 
 ## Mesa
 
-- **Mira** (assistência, pode desligar no menu): a linha vai só até onde a branca toca, e um anel marca a bola que vai ser tocada (branco = bola certa, vermelho = falta). Para onde as bolas vão depois, não aparece.
+- **Assistente de mira** (ligado por padrão): a linha vai até onde a branca toca, e um anel marca a bola que vai ser tocada (branco = bola certa, vermelho = falta).
+- **Assistente de direção** (desligado por padrão): mostra para onde vai a bola tocada (amarelo) e a branca depois do choque (azul) ou da tabela.
+- O placar mostra as etiquetas **Mira** e **Direção** de cada jogador que está usando, acesas na vez dele.
 - **Bolas:** lisas são de uma cor só; listradas são brancas com uma faixa da cor.
 - **Mouse** (teste sem celular): mirar, segurar e soltar. **R** começa nova partida, **Q** esconde o QR e `?leve` no endereço deixa a mesa mais leve para PCs fracos.
 

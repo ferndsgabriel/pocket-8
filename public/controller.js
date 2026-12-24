@@ -22,7 +22,10 @@ const myPhase = () => (mine() && AIM.includes(st.phase) ? st.phase : null);
 const nameOf = p => st.names?.[p] || `J${p + 1}`;
 const deName = p => (p === st.bot && !st.players[p] ? 'da Máquina' : `de ${nameOf(p)}`);
 let quit = false, levelsOpen = false;
-const assistOn = () => localStorage.assist !== '0';
+// assistentes (cada jogador escolhe os seus): mira liga por padrão, direção não
+const pref = k => k === 'aim' ? localStorage.assistAim !== '0' : localStorage.assistDir === '1';
+const sendAssist = () => send({ t: 'assist', aim: pref('aim'), dir: pref('dir') });
+const usando = a => !a ? '' : a.aim && a.dir ? 'usando assistente de mira e de direção' : a.aim ? 'usando assistente de mira' : a.dir ? 'usando assistente de direção' : 'sem assistentes';
 const clock = t => `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`;
 const setText = (el, v) => { v = String(v); if (el.textContent !== v) el.textContent = v; };
 
@@ -39,7 +42,7 @@ $('#join').onsubmit = e => {
 /* ---------- conexão ---------- */
 function onMsg(m) {
   if (!m || typeof m !== 'object') return;
-  if (m.t === 'welcome') { slot = m.slot; show('s-play'); resize(); send({ t: 'assist', on: assistOn() }); render(); }
+  if (m.t === 'welcome') { slot = m.slot; show('s-play'); resize(); sendAssist(); render(); }
   else if (m.t === 'full') { full = true; status('Mesa cheia: já tem 2 jogadores.'); show('s-join'); }
   else if (m.t === 'state') {
     const now = performance.now();
@@ -76,7 +79,7 @@ function retry(msg) {
 setInterval(() => send({ t: 'ping' }), 1000);
 addEventListener('pagehide', () => send({ t: 'bye' }));   // fechou o controle: a mesa encerra na hora
 
-/* ---------- menu de pausa: continuar, assistência de mira, sair ---------- */
+/* ---------- menu de pausa: continuar, assistentes de mira e direção, sair ---------- */
 function menu(open) {
   $('#menu').hidden = !open;
   send({ t: 'pause', on: open });
@@ -84,7 +87,8 @@ function menu(open) {
 }
 $('#pauseBtn').onclick = () => menu(true);
 $('#resume').onclick = () => menu(false);
-$('#assist').onclick = () => { localStorage.assist = assistOn() ? '0' : '1'; send({ t: 'assist', on: assistOn() }); render(); };
+$('#assistAim').onclick = () => { localStorage.assistAim = pref('aim') ? '0' : '1'; sendAssist(); render(); };
+$('#assistDir').onclick = () => { localStorage.assistDir = pref('dir') ? '0' : '1'; sendAssist(); render(); };
 $('#quit').onclick = () => {
   send({ t: 'bye' });
   quit = true; $('#menu').hidden = true;
@@ -213,14 +217,16 @@ function render() {
   else if (st.phase === 'lobby') { big = '🎱'; txt = levelsOpen ? 'Escolha o nível da Máquina' : n === 1 ? 'Esperando o 2º jogador… ou jogue contra a Máquina' : '2/2 jogadores na mesa'; btn = n === 1 ? 'Jogar contra a Máquina' : 'Iniciar partida'; }
   else if (st.phase === 'over') { big = st.winner === slot ? '🏆' : '🎱'; txt = levelsOpen ? 'Escolha o nível da Máquina' : `${nameOf(st.winner)} venceu!`; btn = n === 1 ? 'Jogar de novo' : 'Nova partida'; }
   else if (st.phase === 'count') txt = st.countSub || '';
-  else if (!ph) { big = AIM.includes(st.phase) ? '👀' : '⏳'; txt = AIM.includes(st.phase) ? `Vez ${deName(st.turn)}` : 'Bolas rolando…'; }
+  else if (!ph) { big = AIM.includes(st.phase) ? '👀' : '⏳'; txt = AIM.includes(st.phase) ? `Vez ${deName(st.turn)}` : 'Bolas rolando…'; if (AIM.includes(st.phase) && st.bot !== st.turn) txt += '\n' + usando(st.assist?.[st.turn]); }
   $('#ov').classList.toggle('on', st.phase === 'count' || !!txt);
   if (st.phase !== 'count' || big) setText($('#ovBig'), levelsOpen ? '' : big);
   setText($('#ovTxt'), txt);
   $('#levels').hidden = !(levelsOpen && idle);
   if (levelsOpen) btn = '';
-  setText($('#assist'), `Assistência de mira: ${assistOn() ? 'ligada' : 'desligada'}`);
-  $('#assist').classList.toggle('on', assistOn());
+  for (const [id, k, nome] of [['#assistAim', 'aim', 'mira'], ['#assistDir', 'dir', 'direção']]) {
+    setText($(id), `Assistente de ${nome}: ${pref(k) ? 'ligado' : 'desligado'}`);
+    $(id).classList.toggle('on', pref(k));
+  }
   $('#ovBtn').hidden = !btn;
   setText($('#ovBtn'), btn);
 
