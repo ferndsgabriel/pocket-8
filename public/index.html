@@ -3,60 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sinuca · Mesa</title>
+<title>Pocket 8 · Sinuca</title>
 <style>
   * { box-sizing: border-box; margin: 0 }
   body { background: #08090b; overflow: hidden; font-family: system-ui, "Segoe UI", Roboto, sans-serif; color: #f3efe6 }
-  canvas { display: block }
-  #hud { position: fixed; top: 16px; left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 0 24px; pointer-events: none }
-  .pl { min-width: 260px; padding: 12px 16px; border-radius: 14px; background: rgba(15,17,20,.72); backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,.08); transition: .3s }
-  .pl.on { border-color: #ffd54a; box-shadow: 0 0 0 2px rgba(255,213,74,.25), 0 0 30px rgba(255,213,74,.15) }
+  canvas { display: block; position: fixed; top: 92px; left: 0 }
+  /* placar em uma barra própria, acima da mesa: nunca cobre bolas nem linhas */
+  #hud { position: fixed; top: 0; left: 0; right: 0; height: 92px; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 0 20px; background: #0d0f12; border-bottom: 1px solid #1c2026; pointer-events: none }
+  .pl { width: 300px; padding: 8px 14px; border-radius: 12px; background: #15181d; border: 1px solid #23272e; transition: .3s }
+  .pl.on { border-color: #ffd54a; box-shadow: 0 0 0 2px rgba(255,213,74,.25) }
   #p1 { text-align: right }
-  .name { font-weight: 700; font-size: 20px }
-  .status { opacity: .7; font-size: 14px; margin: 2px 0 8px }
-  .balls { display: flex; gap: 4px; min-height: 24px }
+  .name { font-weight: 700; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .status { opacity: .7; font-size: 13px; margin: 1px 0 5px }
+  .balls { display: flex; gap: 4px; min-height: 20px }
   #p1 .balls { justify-content: flex-end }
-  .balls i { width: 24px; height: 24px; border-radius: 50%; font: 700 10px/24px system-ui; font-style: normal; text-align: center; color: #111;
-    background: radial-gradient(circle, #f5f1e6 0 36%, var(--c) 38%); box-shadow: inset -3px -3px 6px rgba(0,0,0,.35) }
-  .balls i.st { background: radial-gradient(circle, #f5f1e6 0 36%, transparent 38%), linear-gradient(#f5f1e6 22%, var(--c) 22% 78%, #f5f1e6 78%) }
-  #center { flex: 1; text-align: center; text-shadow: 0 2px 8px #000 }
-  #msg { font-size: 18px; padding-top: 14px }
-  #timer { font-size: 44px; font-weight: 800; margin-top: 4px; color: #ffd54a }
+  .balls i { width: 20px; height: 20px; border-radius: 50%; background: var(--c); box-shadow: inset -3px -3px 5px rgba(0,0,0,.35) }
+  .balls i.st { background: linear-gradient(#f5f1e6 30%, var(--c) 30% 70%, #f5f1e6 70%) }
+  .balls i.b8 { background: radial-gradient(circle, #f5f1e6 0 30%, #121212 32%) }
+  #center { flex: 1; text-align: center }
+  #msg { font-size: 17px }
+  #timer { font-size: 34px; font-weight: 800; color: #ffd54a; min-height: 40px }
   #timer.low { color: #ff6b5a }
   #boot { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 40px; text-align: center; white-space: pre-line; font-size: 22px; background: #08090b }
   #boot.err { color: #ff9a9a }
-  #fps { position: fixed; left: 8px; top: 4px; font-size: 11px; opacity: .45; pointer-events: none }
-  #banner { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: grid; place-items: center; font-size: 64px; font-weight: 800; pointer-events: none; opacity: 0; transition: opacity .3s; text-shadow: 0 4px 30px #000 }
+  #banner { position: fixed; top: 92px; left: 0; right: 0; bottom: 0; display: grid; place-items: center; font-size: 64px; font-weight: 800; pointer-events: none; opacity: 0; transition: opacity .3s; text-shadow: 0 4px 30px #000 }
   #banner.show { opacity: 1 }
-  #count { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: none; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; background: rgba(0,0,0,.45); text-shadow: 0 6px 40px #000 }
+  #banner.small { font-size: 34px }
+  #count { position: fixed; top: 92px; left: 0; right: 0; bottom: 0; display: none; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; background: rgba(0,0,0,.45); text-shadow: 0 6px 40px #000 }
   #count.show { display: flex }
   #count b { font-size: 220px; line-height: 1; color: #ffd54a }
   #count span { font-size: 36px; font-weight: 700; margin-top: 10px }
-  #banner.small { font-size: 34px }
-  #join { position: fixed; right: 20px; bottom: 20px; display: flex; gap: 12px; align-items: center; max-width: 380px; padding: 12px; border-radius: 14px; background: rgba(15,17,20,.85); font-size: 14px; transition: .3s }
-  #join img { width: 110px; background: #fff; border-radius: 8px }
-  #join.big { right: 50%; bottom: 50%; transform: translate(50%, 50%); flex-direction: column; text-align: center; font-size: 18px; max-width: none; padding: 24px }
-  #join.big img { width: 240px }
+  #join { position: fixed; right: 20px; bottom: 20px; display: flex; gap: 12px; align-items: center; max-width: 380px; padding: 12px; border-radius: 14px; background: rgba(15,17,20,.92); font-size: 14px; transition: .3s }
+  #qr { width: 120px; line-height: 0; background: #fff; border-radius: 8px; padding: 4px }
+  #qr svg { width: 100%; height: auto }
+  #join.big { right: 50%; bottom: 50%; transform: translate(50%, calc(50% - 46px)); flex-direction: column; text-align: center; font-size: 18px; max-width: none; padding: 24px }
+  #join.big #qr { width: 260px }
   #join.hide { display: none }
   #url { color: #ffd54a; word-break: break-all }
-  #sound { position: fixed; left: 20px; bottom: 20px; font-size: 13px; opacity: .6 }
+  #net { position: fixed; left: 20px; bottom: 44px; font-size: 13px; color: #ff9a9a }
+  #sound { position: fixed; left: 20px; bottom: 20px; font-size: 13px; opacity: .55 }
+  #home { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: rgba(8,9,11,.82); text-align: center }
+  #home h1 { font-size: 64px }
+  #home p { font-size: 18px; opacity: .75 }
+  #start { font: 700 30px system-ui, sans-serif; padding: 22px 48px; border: 0; border-radius: 16px; background: #ffd54a; color: #111; cursor: pointer }
+  #start:focus { outline: 4px solid #fff }
 </style>
 </head>
 <body>
-  <!-- Diagnóstico: se a mesa não subir, mostra o motivo na tela (útil em projetor/TV) -->
   <div id="boot">Carregando a mesa…</div>
-  <div id="fps"></div>
   <script>
-    (function () {
+    (function () {   // se a mesa não subir, mostra o motivo na tela
       var box = document.getElementById('boot');
-      function gl(t) { try { return !!document.createElement('canvas').getContext(t); } catch (e) { return false; } }
-      function info() {
-        var m = navigator.userAgent.match(/Chrome\/([\d.]+)/);
-        return 'WebView Chrome ' + (m ? m[1] : '?') + ' · WebGL2: ' + (gl('webgl2') ? 'sim' : 'não') + ' · WebGL1: ' + (gl('webgl') ? 'sim' : 'não');
-      }
-      function fail(text) { if (!box.parentNode) return; box.className = 'err'; box.textContent = text + '\n\n' + info(); }
+      function fail(text) { if (!box.parentNode) return; box.className = 'err'; box.textContent = text + '\n\n' + navigator.userAgent; }
       window.onerror = function (msg, src, line) { fail('Erro: ' + msg + ' (' + String(src || '').split('/').pop() + ':' + line + ')'); };
-      setTimeout(function () { if (!window.__ok) fail('A mesa não iniciou.'); }, 12000);
+      setTimeout(function () { if (!window.__ok) fail('A mesa não iniciou (o navegador precisa de WebGL).'); }, 15000);
     })();
   </script>
   <div id="hud">
@@ -67,10 +67,16 @@
   <div id="banner"></div>
   <div id="count"></div>
   <div id="join">
-    <img src="/qr.svg" alt="QR code para entrar">
-    <div><b>Entre pelo celular (máx. 2)</b><br>Escaneie o QR ou acesse<br><span id="url"></span><br><small>Na 1ª vez, aceite o aviso de segurança (certificado da rede local).</small></div>
+    <div id="qr"></div>
+    <div><b>Entre pelo celular (máx. 2)</b><br>Escaneie o QR ou acesse<br><span id="url"></span></div>
   </div>
-  <div id="sound">🔇 Clique na mesa para ativar o som · Mouse: mirar, segurar e soltar · R: nova partida · Q: esconder QR</div>
-  <script src="/game.bundle.js"></script>
+  <div id="net"></div>
+  <div id="sound">🔇 Clique na mesa para ativar o som · Q: esconder QR</div>
+  <div id="home">
+    <h1>🎱 Pocket 8</h1>
+    <p>Sinuca para 2 jogadores · a mesa fica aqui, o taco é o celular</p>
+    <button id="start" autofocus>Iniciar partida</button>
+  </div>
+  <script src="/dist/game.js"></script>
 </body>
 </html>

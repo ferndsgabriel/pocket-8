@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as P from './physics.js';
 import * as G from './rules.js';
+import QRCode from 'qrcode';
+import { host, newRoom, ROOM_RE } from './net.js';
 
 const { R, W, H } = P;
 const $ = s => document.querySelector(s);
@@ -10,11 +12,11 @@ const COLORS = ['#f5f1e6', '#f4c20d', '#1747c0', '#d5281e', '#57268e', '#f07316'
 const colorOf = id => COLORS[id > 8 ? id - 8 : id];
 
 /* ---------------- cena ---------------- */
-const LOW = /Android/i.test(navigator.userAgent) || location.search.includes('leve');   // projetor/TV: GPU mais fraca
-const Mat = LOW ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;              // sem verniz no modo leve
-let pixelScale = LOW ? 1 : Math.min(devicePixelRatio, 2);
-const renderer = new THREE.WebGLRenderer({ antialias: !LOW, powerPreference: 'high-performance' });
-renderer.setPixelRatio(pixelScale);
+const LOW = location.search.includes('leve');                       // ?leve: para PCs/TVs bem fracos
+const Mat = LOW ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;
+const TOP = 92;                                                     // altura da barra do placar (a mesa fica abaixo dela)
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(LOW ? 1 : Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -27,10 +29,10 @@ if (!LOW) scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new R
 
 const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 40);
 function resize() {
-  const a = innerWidth / innerHeight, k = Math.max(1, 1.62 / a);
-  renderer.setSize(innerWidth, innerHeight);
+  const h = innerHeight - TOP, a = innerWidth / h, k = Math.max(1, 1.62 / a);
+  renderer.setSize(innerWidth, h);
   camera.aspect = a;
-  camera.position.set(0, 3.05 * k, 1.38 * k);
+  camera.position.set(0, 2.82 * k, 1.27 * k);
   camera.lookAt(0, 0, 0.06);
   camera.updateProjectionMatrix();
 }
@@ -77,7 +79,9 @@ const woodTex = canvasTex(1024, 128, (g, w, h) => {
 const feltMat = new THREE.MeshStandardMaterial({ color: 0x1d7044, roughness: 0.95, map: feltTex });
 const cushionMat = new THREE.MeshStandardMaterial({ color: 0x175c38, roughness: 0.9, map: feltTex });
 const woodMat = new Mat({ map: woodTex, roughness: 0.45, clearcoat: 0.8, clearcoatRoughness: 0.2 });
-const blackMat = new THREE.MeshStandardMaterial({ color: 0x040404, roughness: 0.9, side: THREE.DoubleSide });
+const blackMat = new THREE.MeshStandardMaterial({ color: 0x050403, roughness: 0.9, side: THREE.DoubleSide });
+const leatherMat = new THREE.MeshStandardMaterial({ color: 0x24160d, roughness: 0.55 });
+const pocketMat = new THREE.MeshStandardMaterial({ color: 0x1c120b, roughness: 0.8, side: THREE.DoubleSide });
 
 /* ---------------- mesa ---------------- */
 const V = (x, y) => new THREE.Vector2(x, -y);              // física (x,y) -> forma no plano XZ
@@ -90,33 +94,47 @@ const extrude = (shape, depth, mat, y, bevel = 0.003) => {
 };
 
 const felt = rect(W / 2 + 0.1, H / 2 + 0.1);
-for (const p of P.POCKETS) felt.holes.push(new THREE.Path().absarc(p.x, -p.y, p.r, 0, Math.PI * 2, true));
+const PR = 0.014;                                           // folga entre a boca da caçapa e a madeira
+for (const p of P.POCKETS) felt.holes.push(new THREE.Path().absarc(p.x, -p.y, p.r + PR, 0, Math.PI * 2, true));
 add(new THREE.Mesh(new THREE.ShapeGeometry(felt, 32), feltMat));
 
-for (const c of P.CUSHIONS) extrude(new THREE.Shape(c.map(([x, y]) => V(x, y))), 0.036, cushionMat, 0);
+// contorno com os pontos que caem dentro de uma caçapa empurrados para a borda dela:
+// tabelas e madeira terminam em arco na boca, sem pontas verdes sobre o buraco
+function trim(pts, extra) {
+  const out = [];
+  pts.forEach(([x1, y1], i) => {
+    const [x2, y2] = pts[(i + 1) % pts.length], n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 0.004));
+    for (let k = 0; k < n; k++) {
+      let x = x1 + (x2 - x1) * k / n, y = y1 + (y2 - y1) * k / n;
+      for (const p of P.POCKETS) {
+        const pr = p.r + extra, dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
+        if (d < pr) { x = p.x + dx / d * pr; y = p.y + dy / d * pr; }
+      }
+      out.push(V(x, y));
+    }
+  });
+  return out;
+}
+for (const c of P.CUSHIONS) extrude(new THREE.Shape(trim(c, 0.004)), 0.036, cushionMat, 0);
 
 // madeira: retângulo externo menos (área de jogo ∪ caçapas)
-const RW = 0.14, X = W / 2 + P.CW, Y = H / 2 + P.CW, rail = rect(X + RW, Y + RW), hole = [];
-for (const [[x1, y1], [x2, y2]] of [[[-X, -Y], [X, -Y]], [[X, -Y], [X, Y]], [[X, Y], [-X, Y]], [[-X, Y], [-X, -Y]]]) {
-  const n = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 0.004);
-  for (let i = 0; i < n; i++) {
-    let x = x1 + (x2 - x1) * i / n, y = y1 + (y2 - y1) * i / n;
-    for (const p of P.POCKETS) {
-      const pr = p.r + 0.014, dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
-      if (d < pr) { x = p.x + dx / d * pr; y = p.y + dy / d * pr; }
-    }
-    hole.push(V(x, y));
-  }
-}
-rail.holes.push(new THREE.Path(hole));
+const RW = 0.14, X = W / 2 + P.CW, Y = H / 2 + P.CW, rail = rect(X + RW, Y + RW);
+rail.holes.push(new THREE.Path(trim([[-X, -Y], [X, -Y], [X, Y], [-X, Y]], PR)));
 extrude(rail, 0.24, woodMat, -0.19, 0.006);
 
+// caçapa: tubo escuro + borda de couro só do lado de fora (não cruza a boca por onde a bola entra)
 for (const p of P.POCKETS) {
-  const liner = new THREE.Mesh(new THREE.CylinderGeometry(p.r + 0.006, p.r, 0.2, 32, 1, true), blackMat);
+  const liner = new THREE.Mesh(new THREE.CylinderGeometry(p.r + PR, p.r - 0.004, 0.2, 40, 1, true), pocketMat);
   liner.position.set(p.x, -0.05, p.y);
   const bottom = add(new THREE.Mesh(new THREE.CircleGeometry(p.r + 0.01, 24), blackMat), -0.15);
   bottom.position.set(p.x, -0.15, p.y);
-  scene.add(liner);
+  const side = Math.abs(p.x) < 0.1, arc = side ? Math.PI : Math.PI * 1.5;
+  const lipGeo = new THREE.TorusGeometry(p.r + PR, 0.007, 10, 40, arc).rotateZ(-arc / 2).rotateX(-Math.PI / 2);
+  const lip = new THREE.Mesh(lipGeo, leatherMat);
+  lip.position.set(p.x, 0.05, p.y);
+  lip.rotation.y = -Math.atan2(side ? Math.sign(p.y) : p.y, side ? 0 : p.x);
+  lip.castShadow = true;
+  scene.add(liner, lip);
 }
 
 const diamondGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.003, 4);
@@ -140,15 +158,14 @@ add(new THREE.Mesh(new THREE.CircleGeometry(0.008, 16), markMat), 0.001).positio
 /* ---------------- bolas ---------------- */
 const ballGeo = new THREE.SphereGeometry(R, LOW ? 32 : 48, LOW ? 20 : 32);
 const meshes = Array.from({ length: 16 }, (_, id) => {
+  // lisas: a bola toda de uma cor · listradas: branca com uma faixa larga da cor · 8: preta com o número
   const map = canvasTex(512, 256, (g, w, h) => {
     g.fillStyle = id > 8 ? COLORS[0] : colorOf(id); g.fillRect(0, 0, w, h);
-    if (id > 8) { g.fillStyle = colorOf(id); g.fillRect(0, h * 0.24, w, h * 0.52); }
-    for (const x of [w / 4, w * 3 / 4]) {
-      g.beginPath();
-      if (!id) { g.fillStyle = '#c0262d'; g.arc(x, h / 2, 7, 0, 7); g.fill(); continue; }
-      g.fillStyle = COLORS[0]; g.arc(x, h / 2, 34, 0, 7); g.fill();
-      g.fillStyle = '#111'; g.font = 'bold 40px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(id, x, h / 2 + 2);
+    if (id > 8) { g.fillStyle = colorOf(id); g.fillRect(0, h * 0.3, w, h * 0.4); }
+    if (!id) for (const x of [w / 4, w * 3 / 4]) { g.fillStyle = '#c0262d'; g.beginPath(); g.arc(x, h / 2, 7, 0, 7); g.fill(); }
+    if (id === 8) for (const x of [w / 4, w * 3 / 4]) {
+      g.fillStyle = COLORS[0]; g.beginPath(); g.arc(x, h / 2, 34, 0, 7); g.fill();
+      g.fillStyle = '#111'; g.font = 'bold 44px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('8', x, h / 2 + 2);
     }
   });
   const m = new THREE.Mesh(ballGeo, new Mat(LOW ? { map, roughness: 0.25 } : { map, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }));
@@ -177,7 +194,7 @@ const beam = (color, opacity) => {
   const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
   m.renderOrder = 2; scene.add(m); return m;
 };
-const beams = [beam(0xffffff, 0.6), beam(0xffffff, 0.3), beam(0xffd54a, 0.8), beam(0x7fd3ff, 0.55)];
+const aimBeam = beam(0xffffff, 0.55);      // só até onde a branca toca: não mostra para onde as bolas vão
 function setBeam(m, a, b, w = 0.005) {
   if (!a || !b) return void (m.visible = false);
   const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
@@ -190,13 +207,13 @@ const ghost = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: 0xfff
 scene.add(ghost);
 const ringGeo = new THREE.RingGeometry(0.045, 0.058, 48).rotateX(-Math.PI / 2);
 const ring = color => { const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false })); scene.add(m); return m; };
-const pocketRing = ring(0x4dff88), callRing = ring(0xffd54a);
+const hitRing = ring(0xffffff), callRing = ring(0xffd54a);
 
 /* ---------------- estado do jogo ---------------- */
 let balls = P.rack(), rules = G.newRules(0), players = [null, null];
 // Fases: lobby → count (contagem) → aim (posicionar, 30 s) → strike (barra de força) → shoot → moving → …
 let aim = 0, phase = 'lobby', gap = 0.03, charge = 0, mouseCharge = null, anim = null, spin = null, shot = null, acc = 0;
-const AIM_TIME = 30000, leaveTimers = [], LOBBY_MSG = 'Aperte "Iniciar partida" no celular';
+const AIM_TIME = 30000, leaveTimers = [], LOBBY_MSG = 'Escaneie o QR com o celular para entrar';
 let aimEnd = 0, aimLeft = AIM_TIME, qrHidden = false, countEnd = 0, countTotal = 0, countSub = '', placeT = null;
 rules.msg = LOBBY_MSG;
 const timerOn = () => players.some(Boolean);          // sem celular (mouse) não tem cronômetro
@@ -268,7 +285,8 @@ function shoot(power, sx = 0, sy = 0) {
   }
   shot = { firstHit: null, railAfter: false, pocketed: [], rails: new Set(), onEight: eight, eightPocket: null };
   spin = { top: +sy || 0, side: +sx || 0, done: false };
-  anim = { t: 0, from: gap, speed: 0.3 + Math.max(0, Math.min(1, +power || 0)) * 6.2 };
+  // curva suave: o começo da barra dá tacadas fracas e precisas; o fim, a quebra forte
+  anim = { t: 0, from: gap, speed: 0.25 + Math.max(0, Math.min(1, +power || 0)) ** 1.6 * 6 };
   phase = 'shoot';
   rules.ballInHand = false;
   sendState();
@@ -328,17 +346,18 @@ function newMatch() {
 }
 function toLobby(msg) { resetTable(0, msg); phase = 'lobby'; hud(); sendState(); }
 
-/* ---------------- rede ---------------- */
-let ws;
-const send = m => ws?.readyState === 1 && ws.send(JSON.stringify(m));
-function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
-  ws.onopen = () => { send({ t: 'hello', role: 'table' }); sendState(); };
-  ws.onmessage = e => onMessage(JSON.parse(e.data));
-  ws.onclose = () => setTimeout(connect, 1500);
+/* ---------------- sala (/<hash>) ---------------- */
+let net = null;
+const send = m => net?.send(m);
+function openRoom(room) {
+  if (location.pathname !== '/' + room) history.replaceState(null, '', '/' + room);
+  const url = `${location.origin}/${room}/c`;
+  $('#url').textContent = url.replace(/^https?:\/\//, '');
+  QRCode.toString(url, { type: 'svg', margin: 1 }).then(svg => ($('#qr').innerHTML = svg));
+  net = host(room, { onMessage, onPlayers, onStatus: s => ($('#net').textContent = s === 'ok' ? '' : `Conexão: ${s}…`) });
+  $('#home')?.remove();
+  hud(); sendState();
 }
-connect();
-fetch('/info').then(r => r.json()).then(i => ($('#url').textContent = i.url)).catch(() => {});
 
 function sendState() {
   send({
@@ -386,16 +405,18 @@ function onPlayers(list) {
     }, 8000);
   });
   if (phase === 'aim' && timerOn() && !aimEnd) aimEnd = performance.now() + AIM_TIME;
+  if (phase === 'lobby' && players.every(Boolean)) return newMatch();   // os 2 entraram: começa a contagem
+  rules.msg = phase === 'lobby' ? (players.some(Boolean) ? 'Esperando o 2º jogador… (ou "Iniciar partida" no celular para treinar)' : LOBBY_MSG) : rules.msg;
   hud(); sendState();
 }
 
 /* ---------------- HUD ---------------- */
 const nameOf = p => players[p]?.name || `Jogador ${p + 1}`;
-const chip = id => `<i class="${id > 8 ? 'st' : ''}" style="--c:${colorOf(id)}">${id}</i>`;
+const chip = id => `<i class="${id > 8 ? 'st' : id === 8 ? 'b8' : ''}" style="--c:${colorOf(id)}"></i>`;
 function hud() {
   [0, 1].forEach(p => {
     const el = $('#p' + p), g = rules.groups[p];
-    el.classList.toggle('on', rules.turn === p && rules.winner == null);
+    el.classList.toggle('on', rules.turn === p && rules.winner == null && phase !== 'lobby');
     el.querySelector('.name').textContent = nameOf(p);
     el.querySelector('.status').textContent = !players[p] ? 'Aguardando celular…' : G.onEight(rules, balls, p) ? 'Na bola 8!' : g ? G.GROUP_NAME[g] : 'Mesa aberta';
     el.querySelector('.balls').innerHTML = g ? (G.onEight(rules, balls, p) ? [8] : balls.filter(b => b.on && b.id && G.groupOf(b.id) === g).map(b => b.id)).map(chip).join('') : '';
@@ -440,7 +461,8 @@ const sfx = {
 /* ---------------- mouse/teclado (teste sem celular) ---------------- */
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -R), hitPt = new THREE.Vector3();
 const tablePoint = e => {
-  ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 }, camera);
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 }, camera);
   return ray.ray.intersectPlane(plane, hitPt) && [hitPt.x, hitPt.z];
 };
 let drag = false;
@@ -463,6 +485,7 @@ addEventListener('pointerup', () => {
   else if (mouseCharge != null) { const pw = Math.min(1, (performance.now() - mouseCharge) / 1200); mouseCharge = null; shoot(pw, 0, 0, true); }
 });
 addEventListener('keydown', e => {
+  if (!net) return e.key === 'Enter' && $('#start').click();
   if (e.key === 'r' || e.key === 'R' || (e.key === 'Enter' && (phase === 'lobby' || phase === 'over'))) newMatch();
   if (e.key === 'q' || e.key === 'Q') { qrHidden = !qrHidden; hud(); }
   if (e.key === 'ArrowLeft') aim -= 0.003;
@@ -509,20 +532,7 @@ function frame() {
   if (timerEl.textContent !== tt) { timerEl.textContent = tt; timerEl.classList.toggle('low', left != null && left <= 5); }
   draw(dt);
   renderer.render(scene, camera);
-  adapt();
   requestAnimationFrame(frame);
-}
-
-// Resolução dinâmica: se ficar abaixo de ~28 fps, reduz a resolução até 50%.
-let perfT = performance.now(), perfN = 0;
-function adapt() {
-  perfN++;
-  const now = performance.now();
-  if (now - perfT < 2000) return;
-  const fps = perfN * 1000 / (now - perfT);
-  perfT = now; perfN = 0;
-  if (fps < 28 && pixelScale > 0.5) { pixelScale = Math.max(0.5, pixelScale * 0.8); renderer.setPixelRatio(pixelScale); }
-  if (LOW) $('#fps').textContent = `${Math.round(fps)} fps · ${pixelScale.toFixed(2)}x · WebGL${renderer.capabilities.isWebGL2 ? '2' : '1'}`;
 }
 
 // Inclinação mínima do taco para passar por cima da tabela, da madeira e de outras bolas
@@ -566,22 +576,24 @@ function draw(dt) {
     cue.position.set(c.x, R, c.y); cue.rotation.y = -aim; cueTilt.rotation.z = -lift; cueMesh.position.x = -(R + gap);
   }
 
-  const pr = aiming && c.on ? P.predict(balls, aim) : null;
-  setBeam(beams[0], pr?.cue[0], pr?.cue[1]);
-  setBeam(beams[1], pr?.cue[1], pr?.cue[2]);
-  setBeam(beams[2], pr?.obj?.[0], pr?.obj?.[1], 0.007);
-  setBeam(beams[3], pr?.after?.[0], pr?.after?.[1]);
+  // mira: linha até o ponto de contato + anel na bola que vai ser tocada (branco = vale, vermelho = falta)
+  const pr = aiming && c.on ? P.predict(balls, aim) : null, valid = new Set(phase === 'lobby' || phase === 'over' ? [] : G.targets(rules, balls));
+  setBeam(aimBeam, pr?.cue[0], pr?.cue[1]);
   ghost.visible = !!pr?.ghost;
   if (ghost.visible) ghost.position.set(pr.ghost[0], R, pr.ghost[1]);
-
-  const target = pr ? (pr.pocket >= 0 ? pr.pocket : pr.scratch) : -1;
-  pocketRing.visible = target >= 0;
-  if (target >= 0) {
-    const p = P.POCKETS[target];
-    pocketRing.position.set(p.x, 0.004, p.y);
-    pocketRing.material.color.setHex(pr.pocket >= 0 ? 0x4dff88 : 0xff4d4d);   // verde = vai cair / vermelho = branca cai
-    pocketRing.material.opacity = 0.6 + Math.sin(performance.now() / 150) * 0.35;
+  hitRing.visible = pr?.hit != null;
+  if (hitRing.visible) {
+    const b = balls[pr.hit];
+    hitRing.position.set(b.x, 0.004, b.y);
+    hitRing.material.color.setHex(valid.has(pr.hit) ? 0xffffff : 0xff4d4d);
+    hitRing.material.opacity = 0.65 + Math.sin(performance.now() / 160) * 0.3;
   }
+  // bolas da vez com a cor normal; as outras escurecem
+  const k = Math.min(1, dt * 8);
+  meshes.forEach((m, i) => {
+    const want = !i || !valid.size || valid.has(i) ? 1 : 0.2, col = m.material.color;
+    if (Math.abs(col.r - want) > 1e-3) col.setScalar(col.r + (want - col.r) * k);
+  });
   callRing.visible = rules.called != null;
   if (callRing.visible) { const p = P.POCKETS[rules.called]; callRing.position.set(p.x, 0.005, p.y); callRing.scale.setScalar(1.25); }
 
@@ -593,3 +605,7 @@ hud();
 frame();
 window.__ok = true;                       // avisa o diagnóstico do index.html que a mesa subiu
 $('#boot')?.remove();
+// "/" mostra o botão de iniciar (cria a sala); "/<hash>" já abre a sala
+const room0 = location.pathname.split('/')[1];
+if (ROOM_RE.test(room0)) openRoom(room0);
+else $('#start').onclick = () => { AC?.resume(); openRoom(newRoom()); };

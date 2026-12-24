@@ -1,13 +1,18 @@
 // Celular = taco. Arraste no feltro para girar o taco; puxe a barra lateral para baixo e solte para tacar.
+// Endereço: /<sala>/c (vem do QR da mesa). A conexão é direta com a mesa (WebRTC).
+import { Peer } from 'peerjs';
+import { peerId, ROOM_RE } from './net.js';
+
 const $ = s => document.querySelector(s);
 const pid = localStorage.pid || (localStorage.pid = Math.random().toString(36).slice(2));
-const AIM = ['aim', 'strike'], MOVE_K = 0.003;
-let ws, post = null, stop = () => {}, slot = -1, st = null;
+const room = location.pathname.split('/')[1];
+const AIM = ['aim', 'strike'], MOVE_K = 0.002, TURN_K = 0.0022;   // giro: ~0,13° por pixel arrastado
+let peer = null, link = null, full = false, slot = -1, st = null;
 let aimA = 0, aimT = null, lastTouch = 0, drag = null;
 let spin = { x: 0, y: 0 }, pull = 0, barY = null, chargeAt = 0, used = false, usedAt = 0, hand = false;
 let deadline = 0, countEnd = 0;
 
-const send = m => (post ? post(m) : ws?.readyState === 1 && ws.send(JSON.stringify(m)));
+const send = m => link?.open && link.send(m);
 const status = t => ($('#err').textContent = t);
 const buzz = p => navigator.vibrate?.(p);
 const show = id => document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === id));
@@ -17,16 +22,19 @@ const nameOf = p => st.names?.[p] || `J${p + 1}`;
 const setText = (el, v) => { v = String(v); if (el.textContent !== v) el.textContent = v; };
 
 $('#name').value = localStorage.pname || '';
+if (!ROOM_RE.test(room)) { status('Escaneie o QR code que aparece na mesa.'); $('#join').hidden = true; }
 $('#join').onsubmit = e => {
   e.preventDefault();
   localStorage.pname = $('#name').value.trim();
+  $('#join button').disabled = true;
   connect(); wake();
 };
 
 /* ---------- conexão ---------- */
 function onMsg(m) {
+  if (!m || typeof m !== 'object') return;
   if (m.t === 'welcome') { slot = m.slot; show('s-play'); resize(); render(); }
-  else if (m.t === 'full') { status('Mesa cheia: já tem 2 jogadores.'); stop(); }
+  else if (m.t === 'full') { full = true; status('Mesa cheia: já tem 2 jogadores.'); show('s-join'); }
   else if (m.t === 'state') {
     const now = performance.now();
     st = m;
@@ -37,25 +45,30 @@ function onMsg(m) {
     render();
   }
 }
-// Tenta WebSocket; se não abrir em 3 s (iPhone + certificado local), usa o modo compatível.
+// Conecta na mesa da sala; se cair (tela apagou, troca de rede), tenta de novo sozinho.
+let retryT = null;
 function connect() {
+  clearTimeout(retryT);
+  if (full) return;
+  peer?.destroy();
   status('Conectando à mesa…');
-  let opened = false;
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
-  const timer = setTimeout(() => !opened && ws.close(), 3000);
-  stop = () => { ws.stopped = true; ws.close(); };
-  ws.onopen = () => { opened = true; clearTimeout(timer); send({ t: 'hello', role: 'player', id: pid, name: localStorage.pname }); };
-  ws.onmessage = e => onMsg(JSON.parse(e.data));
-  ws.onclose = () => { clearTimeout(timer); if (!ws.stopped) opened ? setTimeout(connect, 1500) : useHttp(); };
+  const p = peer = new Peer({ debug: 0 });
+  p.on('open', () => {
+    const c = p.connect(peerId(room), { serialization: 'json', reliable: true });
+    c.on('open', () => { link = c; status(''); c.send({ t: 'hello', id: pid, name: localStorage.pname }); });
+    c.on('data', onMsg);
+    c.on('close', () => { if (link === c) link = null; retry('Conexão perdida. Reconectando…'); });
+  });
+  p.on('error', e => retry(e.type === 'peer-unavailable' ? 'Mesa não encontrada: confira se ela está aberta. Tentando de novo…' : `Sem conexão (${e.type}). Tentando de novo…`));
 }
-function useHttp() {
-  status('Conectando à mesa (modo compatível)…');
-  const es = new EventSource(`/sse?id=${pid}&name=${encodeURIComponent(localStorage.pname || '')}`);
-  es.onmessage = e => onMsg(JSON.parse(e.data));
-  es.onerror = () => slot < 0 && status('Sem conexão com a mesa. Confira se o celular está na mesma rede.');
-  post = m => fetch('/msg', { method: 'POST', body: JSON.stringify({ ...m, id: pid }) }).catch(() => {});
-  stop = () => es.close();
+function retry(msg) {
+  if (full || retryT) return;
+  status(msg);
+  if (slot >= 0) show('s-join');
+  retryT = setTimeout(() => { retryT = null; connect(); }, 2500);
 }
+setInterval(() => send({ t: 'ping' }), 2000);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && !link && localStorage.pname && slot >= 0 && connect());
 
 /* ---------- mira: arrastar no feltro gira o taco ---------- */
 const felt = $('#felt'), ctx = felt.getContext('2d');
@@ -64,28 +77,18 @@ function setAim(a) {
   aimT ||= setTimeout(flushAim, 40);
 }
 function flushAim() { clearTimeout(aimT); aimT = null; send({ t: 'aimTo', a: +aimA.toFixed(4) }); }
-function angAt(e) {
-  const r = felt.getBoundingClientRect();
-  return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2);
-}
 felt.onpointerdown = e => {
   if (!myPhase()) return;
   felt.setPointerCapture(e.pointerId);
-  drag = { x: e.clientX, y: e.clientY, a: angAt(e) };
+  drag = { x: e.clientX, y: e.clientY };
 };
+// arrastar para os lados gira o taco devagar (direita = sentido horário); com "mover a branca", arrasta a bola
 felt.onpointermove = e => {
   if (!drag) return;
-  if (hand) {
-    send({ t: 'move', dx: (e.clientX - drag.x) * MOVE_K, dy: (e.clientY - drag.y) * MOVE_K });
-    drag.x = e.clientX; drag.y = e.clientY;
-    return;
-  }
-  if (myPhase() !== 'aim') return;
-  const a = angAt(e);
-  let d = a - drag.a;
-  d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
-  drag.a = a;
-  setAim(aimA + d);
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (hand) return send({ t: 'move', dx: dx * MOVE_K, dy: dy * MOVE_K });
+  if (myPhase() === 'aim') setAim(aimA + dx * TURN_K);
 };
 felt.onpointerup = felt.onpointercancel = () => { drag = null; lastTouch = performance.now(); };
 
@@ -177,7 +180,7 @@ function render() {
   if (!canHand) hand = false;
   $('#hand').hidden = !canHand;
   $('#hand').classList.toggle('on', hand);
-  setText($('#tip'), !ph ? '' : ph === 'strike' ? 'Mira travada: puxe a barra' : hand ? 'Arraste para mover a branca' : 'Arraste para girar o taco');
+  setText($('#tip'), !ph ? '' : ph === 'strike' ? 'Mira travada: puxe a barra' : hand ? 'Arraste para mover a branca' : '◀ arraste para os lados para girar ▶');
 
   const off = !ph || used;
   bar.classList.toggle('off', off);

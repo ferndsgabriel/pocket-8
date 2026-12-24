@@ -1,71 +1,50 @@
-# 🎱 Sinuca — o celular é o taco
+# 🎱 Pocket 8: o celular é o taco
 
-Mesa 3D na TV/PC, até 2 jogadores, cada um usando o próprio celular como taco (tela de toque). Regras da **Bola 8**.
+Mesa 3D de sinuca no PC/TV para 2 jogadores, cada um usando o próprio celular como taco. Regras da **Bola 8**.
 
-## Rodar
+## Como jogar
 
-```bash
-npm install
-npm start
-```
+1. Abra o site na TV/PC e aperte **Iniciar partida**. A mesa cria uma sala com endereço próprio (`/<hash>`) e mostra o QR code.
+2. Cada jogador escaneia o QR com o celular (no máximo 2) e digita o nome.
+3. Quando os 2 entram, aparece a contagem 1‥5 e a partida começa. Com 1 só, aperte **Iniciar partida** no celular para treinar.
 
-1. Abra a **mesa** na TV/PC: `http://localhost:3000`.
-2. No **celular** (mesmo Wi-Fi), escaneie o QR da tela ou abra `https://<IP>:3443/controller`.
-   Na 1ª vez, aceite o aviso de certificado (em Avançado → Continuar).
-3. Se o IP estiver errado (VPN, várias placas): `HOST_IP=192.168.0.10 npm start` (no PowerShell: `$env:HOST_IP="192.168.0.10"; npm start`).
-4. Na primeira execução, o Windows pede para liberar o Node no firewall: libere para **redes privadas**.
-
-### O celular não abre o controle?
-
-Quase sempre é o firewall do Windows: se o aviso foi fechado, ele cria uma regra que **bloqueia** o Node, e se o Wi-Fi estiver como rede *Pública*, nada entra. Rode uma vez no **PowerShell como administrador** (somente na sua rede de casa):
-
-```powershell
-Set-NetConnectionProfile -InterfaceAlias "Wi-Fi" -NetworkCategory Private
-New-NetFirewallRule -DisplayName "Sinuca (rede local)" -Direction Inbound -Protocol TCP -LocalPort 3000,3443 -Action Allow -Profile Private
-```
-
-Quando um celular abre o controle, o terminal do servidor mostra `📱 controle aberto por ...` e depois `+ Nome entrou`. Se nada aparece, o celular não está chegando ao PC (firewall, Wi-Fi diferente ou rede de visitantes que isola os aparelhos).
-
-## APK para projetor / TV Android
-
-O projetor vira o servidor: o app sobe a mesa e o servidor dos celulares, sem precisar de PC.
-
-1. No navegador do projetor (ou no app **Downloader**), abra
-   `https://github.com/ferndsgabriel/pocket-8/releases/latest/download/pocket-8-mesa.apk`
-   e instale. Se o Android pedir, permita **instalar apps de fontes desconhecidas**.
-2. Abra o **Pocket 8**: a mesa aparece com o QR.
-3. Os celulares precisam estar **na mesma rede do projetor** (o mesmo Wi-Fi, ou o hotspot do próprio projetor). Basta escanear o QR.
-
-O APK é gerado sozinho pelo GitHub Actions a cada push na `main` e fica anexado em **Releases**. Para gerar localmente: `npm run build:www` e depois, em `android/`, `gradle assembleDebug` (exige Android SDK).
+Os celulares conectam direto na mesa (WebRTC). Funciona melhor com todos no mesmo Wi-Fi.
 
 ## Controles (celular)
 
 | Ação | Como |
 |---|---|
-| Começar | Qualquer celular aperta **Iniciar partida**: contagem 1‥5 e a partida começa |
 | Troca de vez | Contagem 1‥3 antes de cada jogador |
-| Mirar (30 s) | No feltro verde, **segure e arraste para girar o taco**; onde soltar, ele fica. Botões ◀ bola / bola ▶ trocam de bola; ‹ › fazem o ajuste fino. Se o tempo acabar, a mira trava |
+| Mirar (30 s) | **Arraste no feltro para os lados** para girar o taco devagar. Botões ◀ bola / bola ▶ pulam para a próxima bola; ‹ › fazem o ajuste fino. Se o tempo acabar, a mira trava |
 | Tacar | **Puxe a barra lateral para baixo**: quanto mais puxa, mais força. **Soltou, tacou.** Depois a barra fica bloqueada até a próxima vez |
 | Efeito | Toque na bolinha branca embaixo (em cima = segue, embaixo = volta, lados = efeito na tabela). Dois toques zeram |
 | Bola na mão | Aperte **✋ Mover a branca** e arraste no feltro |
 | Bola 8 | Escolha a caçapa nas setas (ou ela é cantada pela mira) |
 | Alguém saiu | Se um celular não volta em 8 s, a partida é encerrada |
 
-Na mesa também dá para jogar com o mouse: mirar, segurar e soltar. **R** começa nova partida e **Q** esconde o QR.
+## Mesa
 
-## Mira
-
-Linha branca: caminho da branca · bolinha fantasma: ponto de contato · linha amarela: para onde vai a bola alvo · linha azul: para onde a branca vai depois do choque · anel **verde**: caçapa onde a bola vai cair · anel **vermelho**: a branca vai cair.
+- **Mira:** a linha vai só até onde a branca toca, e um anel marca a bola que vai ser tocada (branco = bola certa, vermelho = falta). Para onde as bolas vão depois, não aparece.
+- **Bolas:** lisas são de uma cor só; listradas são brancas com uma faixa da cor. Na vez de cada jogador, as bolas que não são dele ficam escurecidas.
+- **Mouse** (teste sem celular): mirar, segurar e soltar. **R** começa nova partida, **Q** esconde o QR e `?leve` no endereço deixa a mesa mais leve para PCs fracos.
 
 ## Regras (Bola 8)
 
 Quebra atrás da linha, com pelo menos 4 bolas na tabela ou uma encaçapada (senão, o adversário quebra). A mesa fica aberta até a 1ª bola encaçapada depois da quebra. São faltas: errar todas as bolas, acertar primeiro a bola errada, nenhuma bola tocar a tabela e a branca cair. Em toda falta, o adversário fica com a bola na mão. A 8 encaçapada na quebra volta para a marca. Você perde se a 8 cair antes da hora, com falta ou na caçapa errada.
 
-## Estrutura
+## Desenvolvimento
 
-- `server.js`: HTTP (mesa) + HTTPS (celulares) + WebSocket que repassa os comandos
-- `public/physics.js`: física da mesa (colisões, tabelas, caçapas, previsão da mira)
+```bash
+npm install
+npm start      # gera public/dist e abre em http://localhost:3000
+npm test       # testes da física e das regras
+```
+
+Publicado na Vercel como site estático (`vercel.json`: build `npm run build`, saída `public/`, rotas `/<sala>` → mesa e `/<sala>/c` → celular).
+
+- `public/net.js`: salas e conexão mesa ↔ celulares (PeerJS)
+- `public/physics.js`: física (colisões, tabelas, caçapas, ponto de contato da mira)
 - `public/rules.js`: regras da Bola 8
-- `public/game.js` + `index.html`: mesa 3D (Three.js), HUD, som
+- `public/game.js` + `index.html`: mesa 3D (Three.js), placar, som
 - `public/controller.*`: controle do celular
-- `npm test`: testes da física e das regras
+- `server.js`: servidor local só para testes

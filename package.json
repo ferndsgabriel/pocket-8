@@ -1,21 +1,19 @@
 {
-  "name": "sinuca-gyro",
-  "version": "1.0.0",
+  "name": "pocket-8",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Sinuca 3D na TV/PC com o celular como taco (giroscópio)",
+  "description": "Sinuca 3D na TV/PC com o celular como taco; cada partida tem sua sala /<hash>",
   "scripts": {
-    "bundle": "esbuild public/game.js --bundle --format=iife --target=chrome61 --minify --outfile=public/game.bundle.js",
-    "prestart": "npm run bundle",
+    "build": "esbuild public/game.js public/controller.js --bundle --format=iife --target=es2020 --minify --outdir=public/dist",
+    "prestart": "npm run build",
     "start": "node server.js",
-    "test": "node test/physics.test.js",
-    "build:www": "npm run bundle && node scripts/build-www.js"
+    "test": "node test/physics.test.js"
   },
   "dependencies": {
+    "peerjs": "^1.5.5",
     "qrcode": "^1.5.4",
-    "selfsigned": "^2.4.1",
-    "three": "^0.162.0",
-    "ws": "^8.18.0"
+    "three": "^0.162.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

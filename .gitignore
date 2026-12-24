@@ -1,11 +1,3 @@
-node_modules/
-.cert.json
-
-# Android (gerados no build)
-android/.gradle/
-android/build/
-android/app/build/
-android/app/src/main/assets/
-android/local.properties
-android/build.log
-public/game.bundle.js
+﻿node_modules/
+public/dist/
+.vercel

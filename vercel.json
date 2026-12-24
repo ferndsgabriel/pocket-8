@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/:room([a-z0-9]{6})/c", "destination": "/controller.html" },
+    { "source": "/:room([a-z0-9]{6})", "destination": "/index.html" }
+  ]
+}
