@@ -7,94 +7,85 @@
 <title>Sinuca · Taco</title>
 <style>
   * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none }
-  html, body { height: 100%; background: #0c0e11; color: #f3efe6; font-family: system-ui, sans-serif; overscroll-behavior: none; touch-action: none }
-  section { display: none; min-height: 100%; padding: 16px; flex-direction: column; gap: 12px }
+  html, body { height: 100%; background: #0c0e11; color: #f3efe6; font-family: system-ui, sans-serif; overscroll-behavior: none; touch-action: none; overflow: hidden }
+  section { display: none; height: 100%; padding: 10px; flex-direction: column; gap: 8px }
   section.on { display: flex }
   h1 { font-size: 28px }
   input, button { font: inherit; border: 0; border-radius: 12px; padding: 14px }
   input { background: #1b1f25; color: inherit }
   button { background: #2a3038; color: inherit; font-weight: 600 }
   button.pri { background: #ffd54a; color: #111 }
-  button.big { padding: 22px; font-size: 22px }
+  button.big { padding: 20px 28px; font-size: 22px }
+  [hidden] { display: none !important }
+  #s-join { padding: 24px 16px; gap: 14px }
   form { display: flex; flex-direction: column; gap: 12px }
-  .top { display: flex; justify-content: space-between; align-items: center; gap: 8px }
-  #turn { padding: 6px 12px; border-radius: 99px; background: #2a3038; font-weight: 700; font-size: 14px; white-space: nowrap }
+  .hint { font-size: 13px; opacity: .7; text-align: center }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px }
+  #info { opacity: .7; font-size: 13px }
+  #turn { padding: 6px 12px; border-radius: 99px; background: #2a3038; font-weight: 700; white-space: nowrap }
   #turn.me { background: #2fbf71; color: #05210f }
-  #info, .hint { font-size: 13px; opacity: .7 }
-  .hint { text-align: center }
-  #sensor { font-size: 13px; text-align: center; padding: 8px; border-radius: 10px; background: #161a1f }
-  #sensor.bad { background: #3a1717; color: #ffb3b3 }
-  .stage { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px }
-  .stage p { text-align: center }
-  .big-ico { font-size: 52px; text-align: center }
-  #timer { font-size: 60px; font-weight: 800; text-align: center; line-height: 1 }
-  #timer.low { color: #ff6b5a }
-  .row { display: flex; gap: 10px; align-items: center }
-  .row > button { flex: 1 }
-  #spin { width: 80px; height: 80px; flex: none; border-radius: 50%; position: relative; background: radial-gradient(circle at 35% 30%, #fff, #d8d2c4 60%, #9d978a) }
-  #dot { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #d22; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none }
-  #pad { min-height: 110px; border: 2px dashed #ffd54a; border-radius: 16px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 10px }
-  #pockets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px; border-radius: 12px; background: #174d31 }
-  #pockets button.sel { background: #ffd54a; color: #111 }
-  .meter { height: 16px; border-radius: 99px; background: #2a3038; overflow: hidden }
-  .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2fbf71, #ffd54a, #ff5a3c); transition: width .05s }
-  details { font-size: 14px }
-  details > *:not(summary) { margin-top: 10px }
-  input[type=range] { flex: 1; padding: 0 }
-  .hide { display: none !important }
+  #msg { font-size: 13px; text-align: center; opacity: .85; min-height: 17px }
+  #area { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; position: relative }
+  #eight { display: flex; align-items: center; gap: 8px; font-size: 13px }
+  #pk { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px }
+  #pk button { padding: 6px; font-size: 16px }
+  #pk button.on { background: #ffd54a; color: #111 }
+  #main { flex: 1; min-height: 0; display: flex; gap: 10px }
+  #feltBox { flex: 1; position: relative; border-radius: 18px; overflow: hidden; border: 7px solid #5a3417; box-shadow: 0 0 0 2px #2b170a }
+  #felt { width: 100%; height: 100%; display: block; touch-action: none }
+  #timer { position: absolute; top: 6px; left: 10px; font-size: 30px; font-weight: 800; pointer-events: none; text-shadow: 0 2px 6px #000 }
+  #tip { position: absolute; bottom: 8px; width: 100%; text-align: center; font-size: 13px; opacity: .85; pointer-events: none; text-shadow: 0 1px 4px #000 }
+  #bar { width: 72px; position: relative; border-radius: 18px; background: #161a1f; overflow: hidden; touch-action: none; border: 2px solid #2a3038 }
+  #bar.off { opacity: .3 }
+  #fill { position: absolute; top: 0; left: 0; right: 0; height: 0; background: linear-gradient(#ffd54a, #ff5a36) }
+  #knob { position: absolute; top: 6px; left: 6px; right: 6px; height: 58px; border-radius: 12px; background: #f3efe6; color: #111; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; text-align: center; line-height: 1.1; white-space: pre }
+  #tools { display: flex; gap: 10px; align-items: center }
+  .spinBox { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; opacity: .9 }
+  #spin { width: 84px; height: 84px; border-radius: 50%; background: radial-gradient(circle at 38% 35%, #fff, #c9c4b8 70%, #9c978c); position: relative; touch-action: none }
+  #spin::before, #spin::after { content: ''; position: absolute; background: rgba(0,0,0,.12) }
+  #spin::before { left: 50%; top: 8%; bottom: 8%; width: 1px }
+  #spin::after { top: 50%; left: 8%; right: 8%; height: 1px }
+  #dot { position: absolute; width: 18px; height: 18px; margin: -9px; border-radius: 50%; background: #e53935; left: 50%; top: 50%; box-shadow: 0 0 0 2px #fff8 }
+  .btns { flex: 1; display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.4fr; gap: 6px }
+  .btns button { padding: 12px 2px; font-size: 15px }
+  #hand { grid-column: 1 / -1 }
+  #hand.on { background: #ffd54a; color: #111 }
+  #ov { position: absolute; inset: 0; background: rgba(12,14,17,.93); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; border-radius: 14px }
+  #ov.on { display: flex }
+  #ovBig { font-size: 120px; font-weight: 900; color: #ffd54a; line-height: 1 }
+  #ovTxt { font-size: 20px }
 </style>
 </head>
 <body>
-  <section id="s-join" class="on">
-    <h1>🎱 Sinuca</h1>
-    <p>Seu celular é o taco.</p>
-    <form id="join">
-      <input id="name" maxlength="16" placeholder="Seu nome" required>
-      <button class="pri">Entrar na mesa</button>
-    </form>
-    <p class="hint">Deixe o celular <b>deitado</b>, com a parte de cima apontando para a tela.<br>
-      <b>Mirar:</b> gire o celular · <b>Tacar:</b> puxe para trás e empurre para frente.</p>
-    <p id="err" class="hint" style="color:#ff8a8a;opacity:1"></p>
-  </section>
+<section id="s-join" class="on">
+  <h1>🎱 Sinuca</h1>
+  <p class="hint">Gire o taco arrastando no feltro e puxe a barra para tacar.</p>
+  <form id="join">
+    <input id="name" maxlength="14" placeholder="Seu nome" autocomplete="off" required>
+    <button class="pri big">Entrar na mesa</button>
+  </form>
+  <p id="err" class="hint"></p>
+</section>
 
-  <section id="s-play">
-    <div class="top"><div><b id="me"></b><div id="info"></div></div><span id="turn">Aguarde</span></div>
-    <div id="msg" class="hint"></div>
-    <div id="sensor">Verificando sensores…</div>
-    <div id="pockets" class="hide">
-      <button data-p="0">↖</button><button data-p="1">↑</button><button data-p="2">↗</button>
-      <button data-p="3">↙</button><button data-p="4">↓</button><button data-p="5">↘</button>
+<section id="s-play">
+  <div class="top"><b id="me"></b><span id="info"></span><span id="turn"></span></div>
+  <div id="msg"></div>
+  <div id="area">
+    <div id="eight" hidden><span>Caçapa<br>da 8:</span><div id="pk"></div></div>
+    <div id="main">
+      <div id="feltBox"><canvas id="felt"></canvas><div id="timer"></div><div id="tip"></div></div>
+      <div id="bar"><div id="fill"></div><div id="knob"></div></div>
     </div>
-
-    <div id="wait" class="stage"><div class="big-ico">⏳</div><p>Vez do adversário</p></div>
-
-    <!-- 1ª etapa: posicionar (30 s) -->
-    <div id="aim" class="stage hide">
-      <div id="timer">30</div>
-      <p class="hint"><b>Gire o celular</b> para mirar · giro rápido troca de bola</p>
-      <div id="pad" class="hide">✋ Bola na mão: arraste aqui para mover a branca</div>
-      <div class="row"><button id="prev">◀ bola</button><button id="fineL">‹</button><button id="fineR">›</button><button id="next">bola ▶</button></div>
-      <div class="row"><div id="spin"><div id="dot"></div></div><p class="hint">Toque na branca para dar efeito<br>em cima = segue · embaixo = volta</p></div>
-      <button id="ok" class="pri big">OK, mirar aqui</button>
+    <div id="tools">
+      <div class="spinBox"><div id="spin"><i id="dot"></i></div>Efeito · 2 toques zera</div>
+      <div class="btns">
+        <button data-snap="1">◀ bola</button><button data-fine="-1">‹</button><button data-fine="1">›</button><button data-snap="-1">bola ▶</button>
+        <button id="hand" hidden>✋ Mover a branca</button>
+      </div>
     </div>
-
-    <!-- 2ª etapa: atacar -->
-    <div id="strike" class="stage hide">
-      <div class="big-ico">🎯</div>
-      <p>Celular deitado: <b>puxe para trás</b><br>e <b>empurre para frente</b> para tacar</p>
-      <div class="meter"><i id="meter"></i></div>
-      <button id="unlock">↩ Mirar de novo</button>
-      <details><summary>Sem sensor? Tacada manual</summary>
-        <div class="row"><input id="power" type="range" min="5" max="100" value="45"><button id="manual">Tacar</button></div>
-      </details>
-    </div>
-
-    <button id="again" class="pri hide">Nova partida</button>
-    <details><summary>Ajustes</summary>
-      <label><input id="inv" type="checkbox"> Inverter a mira</label><br>
-      <label><input id="invShot" type="checkbox"> Inverter a tacada (frente/trás)</label>
-    </details>
-  </section>
-  <script type="module" src="/controller.js"></script>
+    <div id="ov"><div id="ovBig"></div><p id="ovTxt"></p><button id="ovBtn" class="pri big"></button></div>
+  </div>
+</section>
+<script src="/controller.js"></script>
 </body>
 </html>

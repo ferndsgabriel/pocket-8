@@ -1,6 +1,6 @@
 # 🎱 Sinuca — o celular é o taco
 
-Mesa 3D na TV/PC, até 2 jogadores, cada um usando o próprio celular como taco (giroscópio + acelerômetro). Regras da **Bola 8**.
+Mesa 3D na TV/PC, até 2 jogadores, cada um usando o próprio celular como taco (tela de toque). Regras da **Bola 8**.
 
 ## Rodar
 
@@ -11,7 +11,7 @@ npm start
 
 1. Abra a **mesa** na TV/PC: `http://localhost:3000`.
 2. No **celular** (mesmo Wi-Fi), escaneie o QR da tela ou abra `https://<IP>:3443/controller`.
-   Na 1ª vez, aceite o aviso de certificado (em Avançado → Continuar). O giroscópio só funciona em HTTPS.
+   Na 1ª vez, aceite o aviso de certificado (em Avançado → Continuar).
 3. Se o IP estiver errado (VPN, várias placas): `HOST_IP=192.168.0.10 npm start` (no PowerShell: `$env:HOST_IP="192.168.0.10"; npm start`).
 4. Na primeira execução, o Windows pede para liberar o Node no firewall: libere para **redes privadas**.
 
@@ -40,18 +40,17 @@ O APK é gerado sozinho pelo GitHub Actions a cada push na `main` e fica anexado
 
 ## Controles (celular)
 
-| Ação | Movimento |
+| Ação | Como |
 |---|---|
-| 1. Posicionar (30 s) | Celular deitado, com o topo apontando para a tela: **gire o celular** para mirar e aperte **OK**. Se o tempo acabar, a mira trava sozinha |
-| Trocar de bola | **Giro rápido** para o lado (ou os botões ◀ ▶; ‹ › fazem o ajuste fino) |
-| 2. Atacar | **Puxe o celular para trás e empurre para frente**: a força vem da velocidade. Empurrar sem ter puxado antes não taca |
-| Sensores | O celular mostra se o giroscópio e o acelerômetro estão ativos. No Android não existe pedido de permissão; se aparecer "sem resposta", libere em Chrome › Configurações do site › Sensores de movimento |
+| Começar | Qualquer celular aperta **Iniciar partida**: contagem 1‥5 e a partida começa |
+| Troca de vez | Contagem 1‥3 antes de cada jogador |
+| Mirar (30 s) | No feltro verde, **segure e arraste para girar o taco**; onde soltar, ele fica. Botões ◀ bola / bola ▶ trocam de bola; ‹ › fazem o ajuste fino. Se o tempo acabar, a mira trava |
+| Tacar | **Puxe a barra lateral para baixo**: quanto mais puxa, mais força. **Soltou, tacou.** Depois a barra fica bloqueada até a próxima vez |
+| Efeito | Toque na bolinha branca embaixo (em cima = segue, embaixo = volta, lados = efeito na tabela). Dois toques zeram |
+| Bola na mão | Aperte **✋ Mover a branca** e arraste no feltro |
+| Bola 8 | Escolha a caçapa nas setas (ou ela é cantada pela mira) |
 | Alguém saiu | Se um celular não volta em 8 s, a partida é encerrada |
-| Efeito | Toque na bolinha branca (em cima = segue, embaixo = volta, lados = efeito na tabela) |
-| Bola na mão | Arraste na área amarela |
-| Bola 8 | Escolha a caçapa (ou ela é cantada pela mira) |
 
-Se a mira girar ao contrário, marque **Inverter a mira** em Ajustes. Sem sensor, use o modo manual (força + Tacar).
 Na mesa também dá para jogar com o mouse: mirar, segurar e soltar. **R** começa nova partida e **Q** esconde o QR.
 
 ## Mira

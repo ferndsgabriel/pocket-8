@@ -28,6 +28,10 @@
   #fps { position: fixed; left: 8px; top: 4px; font-size: 11px; opacity: .45; pointer-events: none }
   #banner { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: grid; place-items: center; font-size: 64px; font-weight: 800; pointer-events: none; opacity: 0; transition: opacity .3s; text-shadow: 0 4px 30px #000 }
   #banner.show { opacity: 1 }
+  #count { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: none; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; background: rgba(0,0,0,.45); text-shadow: 0 6px 40px #000 }
+  #count.show { display: flex }
+  #count b { font-size: 220px; line-height: 1; color: #ffd54a }
+  #count span { font-size: 36px; font-weight: 700; margin-top: 10px }
   #banner.small { font-size: 34px }
   #join { position: fixed; right: 20px; bottom: 20px; display: flex; gap: 12px; align-items: center; max-width: 380px; padding: 12px; border-radius: 14px; background: rgba(15,17,20,.85); font-size: 14px; transition: .3s }
   #join img { width: 110px; background: #fff; border-radius: 8px }
@@ -61,6 +65,7 @@
     <div class="pl" id="p1"><div class="name"></div><div class="status"></div><div class="balls"></div></div>
   </div>
   <div id="banner"></div>
+  <div id="count"></div>
   <div id="join">
     <img src="/qr.svg" alt="QR code para entrar">
     <div><b>Entre pelo celular (máx. 2)</b><br>Escaneie o QR ou acesse<br><span id="url"></span><br><small>Na 1ª vez, aceite o aviso de segurança (certificado da rede local).</small></div>

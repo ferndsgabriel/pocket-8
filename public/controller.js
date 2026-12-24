@@ -1,42 +1,41 @@
-// Celular = taco, deitado com o topo apontando para a tela.
-// 1) Posicionar: girar o celular mira (30 s) e "OK" trava.  2) Atacar: puxar para trás e empurrar para frente.
+// Celular = taco. Arraste no feltro para girar o taco; puxe a barra lateral para baixo e solte para tacar.
 const $ = s => document.querySelector(s);
 const pid = localStorage.pid || (localStorage.pid = Math.random().toString(36).slice(2));
-const SENS = 0.6, D2R = Math.PI / 180;
-let ws, post = null, stop = () => {}, slot = -1, st = null, spin = { x: 0, y: 0 }, deadline = null;
+const AIM = ['aim', 'strike'], MOVE_K = 0.003;
+let ws, post = null, stop = () => {}, slot = -1, st = null;
+let aimA = 0, aimT = null, lastTouch = 0, drag = null;
+let spin = { x: 0, y: 0 }, pull = 0, barY = null, chargeAt = 0, used = false, usedAt = 0, hand = false;
+let deadline = 0, countEnd = 0;
 
 const send = m => (post ? post(m) : ws?.readyState === 1 && ws.send(JSON.stringify(m)));
 const status = t => ($('#err').textContent = t);
 const buzz = p => navigator.vibrate?.(p);
 const show = id => document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === id));
 const mine = () => st && slot >= 0 && st.winner == null && (st.turn === slot || !st.players[st.turn]);
-const stage = () => (mine() ? st.phase : null);   // 'aim' | 'strike' | ...
+const myPhase = () => (mine() && AIM.includes(st.phase) ? st.phase : null);
+const nameOf = p => st.names?.[p] || `J${p + 1}`;
+const setText = (el, v) => { v = String(v); if (el.textContent !== v) el.textContent = v; };
 
 $('#name').value = localStorage.pname || '';
-for (const id of ['inv', 'invShot']) {
-  $('#' + id).checked = localStorage[id] === '1';
-  $('#' + id).onchange = e => (localStorage[id] = e.target.checked ? '1' : '0');
-}
-
-$('#join').onsubmit = async e => {
+$('#join').onsubmit = e => {
   e.preventDefault();
   localStorage.pname = $('#name').value.trim();
-  // iPhone pede permissão (precisa ser dentro do toque); Android libera sem perguntar.
-  await Promise.all([window.DeviceMotionEvent, window.DeviceOrientationEvent]
-    .filter(E => typeof E?.requestPermission === 'function')
-    .map(E => E.requestPermission().catch(() => 'denied')));
-  addEventListener('devicemotion', motion);
-  addEventListener('deviceorientation', orient);
-  setInterval(sensorStatus, 1000);
-  connect();
-  wake();
+  connect(); wake();
 };
 
 /* ---------- conexão ---------- */
 function onMsg(m) {
-  if (m.t === 'welcome') { slot = m.slot; show('s-play'); }
-  else if (m.t === 'state') { st = m; render(); }
+  if (m.t === 'welcome') { slot = m.slot; show('s-play'); resize(); render(); }
   else if (m.t === 'full') { status('Mesa cheia: já tem 2 jogadores.'); stop(); }
+  else if (m.t === 'state') {
+    const now = performance.now();
+    st = m;
+    if (m.timeLeft != null) deadline = now + m.timeLeft * 1000;
+    if (m.countLeft != null) countEnd = now + m.countLeft * 1000;
+    if (!AIM.includes(m.phase)) { used = false; hand = false; }
+    if (!drag && now - lastTouch > 400 && typeof m.aim === 'number') aimA = m.aim;
+    render();
+  }
 }
 // Tenta WebSocket; se não abrir em 3 s (iPhone + certificado local), usa o modo compatível.
 function connect() {
@@ -58,147 +57,198 @@ function useHttp() {
   stop = () => es.close();
 }
 
-/* ---------- tela ---------- */
-function render() {
-  const my = mine(), sg = stage(), p = my ? st.turn : slot, g = st.groups[p];
-  $('#me').textContent = `${localStorage.pname || 'Jogador'} · J${slot + 1}`;
-  $('#info').textContent = st.onEight[p] ? 'Sua bola: a 8!' : g ? `${g === 'solid' ? 'Lisas' : 'Listradas'} · faltam ${st.left[g]}` : 'Mesa aberta';
-  $('#turn').textContent = st.winner != null ? (st.winner === slot ? 'VOCÊ VENCEU 🏆' : 'Fim de jogo') : my ? 'SUA VEZ' : 'Aguarde';
-  $('#turn').classList.toggle('me', my);
-  $('#msg').textContent = st.msg;
-  $('#wait').classList.toggle('hide', my || st.winner != null);
-  $('#aim').classList.toggle('hide', sg !== 'aim');
-  $('#strike').classList.toggle('hide', sg !== 'strike');
-  $('#pad').classList.toggle('hide', !(sg === 'aim' && st.ballInHand));
-  $('#pockets').classList.toggle('hide', !((sg === 'aim' || sg === 'strike') && st.onEight[st.turn]));
-  document.querySelectorAll('#pockets button').forEach(b => b.classList.toggle('sel', +b.dataset.p === st.called));
-  $('#again').classList.toggle('hide', st.winner == null);
-  deadline = sg === 'aim' && st.timeLeft != null ? Date.now() + st.timeLeft * 1000 : null;
-  $('#timer').classList.toggle('hide', !deadline);
-  if (sg === 'strike' && !striking) { resetStroke(); buzz(30); }
-  striking = sg === 'strike';
+/* ---------- mira: arrastar no feltro gira o taco ---------- */
+const felt = $('#felt'), ctx = felt.getContext('2d');
+function setAim(a) {
+  aimA = a; lastTouch = performance.now();
+  aimT ||= setTimeout(flushAim, 40);
 }
-setInterval(() => {
-  if (!deadline) return;
-  const s = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-  $('#timer').textContent = s;
-  $('#timer').classList.toggle('low', s <= 5);
-}, 250);
-
-/* ---------- sensores ---------- */
-const g = { x: 0, y: 0, z: 9.8 };
-const sensors = { motion: false, gyro: false, acc: false, orient: false };
-let last = 0, aimAcc = 0, flick = 0, lastAlpha = null;
-let v = 0, back = false, backAt = 0, peak = 0, fired = false, chargeV = 0, sentCharge = 0, striking = false;
-
-function sensorStatus() {
-  const el = $('#sensor');
-  let text, bad = true;
-  if (!isSecureContext) text = '⚠️ Abra pelo link https:// do QR: sem HTTPS o celular bloqueia os sensores.';
-  else if (!sensors.motion) text = '⚠️ Sensores sem resposta. No Chrome: ⋮ › Configurações › Configurações do site › Sensores de movimento › Permitir. Depois recarregue a página.';
-  else {
-    bad = !sensors.acc || (!sensors.gyro && !sensors.orient);
-    text = (sensors.gyro ? '✓ Giroscópio' : sensors.orient ? '• Sem giroscópio: mirando pela bússola' : '✗ Sem giroscópio: use ◀ ‹ › ▶')
-      + ' · ' + (sensors.acc ? '✓ Acelerômetro' : '✗ Sem acelerômetro: use a tacada manual');
+function flushAim() { clearTimeout(aimT); aimT = null; send({ t: 'aimTo', a: +aimA.toFixed(4) }); }
+function angAt(e) {
+  const r = felt.getBoundingClientRect();
+  return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2);
+}
+felt.onpointerdown = e => {
+  if (!myPhase()) return;
+  felt.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, a: angAt(e) };
+};
+felt.onpointermove = e => {
+  if (!drag) return;
+  if (hand) {
+    send({ t: 'move', dx: (e.clientX - drag.x) * MOVE_K, dy: (e.clientY - drag.y) * MOVE_K });
+    drag.x = e.clientX; drag.y = e.clientY;
+    return;
   }
-  el.textContent = text;
-  el.classList.toggle('bad', bad);
-}
+  if (myPhase() !== 'aim') return;
+  const a = angAt(e);
+  let d = a - drag.a;
+  d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+  drag.a = a;
+  setAim(aimA + d);
+};
+felt.onpointerup = felt.onpointercancel = () => { drag = null; lastTouch = performance.now(); };
 
-function motion(e) {
-  const now = performance.now(), dt = Math.min(0.05, (now - (last || now)) / 1000);
-  last = now;
-  const ag = e.accelerationIncludingGravity, la = e.acceleration, rr = e.rotationRate;
-  sensors.motion = true;
-  if (ag?.x != null) { sensors.acc = true; for (const k of ['x', 'y', 'z']) g[k] += (ag[k] - g[k]) * 0.08; }
-  if (la?.y != null) sensors.acc = true;
-  if (striking) return stroke(la?.y != null ? la.y : (ag?.y ?? g.y) - g.y, dt, now);
-  if (rr?.alpha == null) return;
-  sensors.gyro = true;
-  // giro em torno do eixo vertical (vale com o celular deitado ou em pé)
-  let yaw = (rr.beta * g.x + rr.gamma * g.y + rr.alpha * g.z) / (Math.hypot(g.x, g.y, g.z) || 1);
-  if (stage() !== 'aim' || now - flick < 450) return;
-  if ($('#inv').checked) yaw = -yaw;
-  if (Math.abs(yaw) > 280) { flick = now; send({ t: 'snap', dir: Math.sign(yaw) }); buzz(15); }   // giro rápido: próxima bola
-  else if (Math.abs(yaw) > 1.5) aimAcc += yaw * D2R * dt * SENS;                                   // giro lento: mira fina
-}
+/* ---------- barra de força: puxa para baixo, soltou = tacada ---------- */
+const bar = $('#bar');
+bar.onpointerdown = e => {
+  if (!myPhase() || used) return;
+  bar.setPointerCapture(e.pointerId);
+  barY = e.clientY;
+};
+bar.onpointermove = e => {
+  if (barY == null) return;
+  pull = Math.max(0, Math.min(1, (e.clientY - barY) / (bar.clientHeight * 0.8)));
+  const now = performance.now();
+  if (now - chargeAt > 50) { chargeAt = now; send({ t: 'charge', v: +pull.toFixed(3) }); }
+  render();
+};
+bar.onpointerup = () => {
+  if (barY == null) return;
+  barY = null;
+  if (pull > 0.05 && myPhase()) {
+    flushAim();
+    send({ t: 'shoot', power: +pull.toFixed(3), sx: +spin.x.toFixed(2), sy: +spin.y.toFixed(2) });
+    used = true; usedAt = performance.now(); hand = false;
+    buzz(40);
+    setTimeout(render, 2600);       // se a mesa recusar (branca em posição inválida), libera de novo
+  } else send({ t: 'charge', v: 0 });
+  pull = 0; render();
+};
+bar.onpointercancel = () => { if (barY == null) return; barY = null; pull = 0; send({ t: 'charge', v: 0 }); render(); };
 
-// Sem giroscópio: usa a bússola (alpha) para mirar.
-function orient(e) {
-  if (e.alpha == null) return;
-  sensors.orient = true;
-  if (sensors.gyro || stage() !== 'aim') { lastAlpha = null; return; }
-  if (lastAlpha != null) {
-    let d = e.alpha - lastAlpha;
-    if (d > 180) d -= 360;
-    if (d < -180) d += 360;
-    if (Math.abs(d) > 0.3) aimAcc += ($('#inv').checked ? -d : d) * D2R * SENS;
-  }
-  lastAlpha = e.alpha;
+/* ---------- efeito: onde o taco bate na branca ---------- */
+const pad = $('#spin');
+function setSpin(e) {
+  const r = pad.getBoundingClientRect();
+  let x = ((e.clientX - r.left) / r.width) * 2 - 1, y = -(((e.clientY - r.top) / r.height) * 2 - 1);
+  const l = Math.hypot(x, y);
+  if (l > 0.8) { x *= 0.8 / l; y *= 0.8 / l; }
+  spin = { x, y }; render();
 }
-
-function resetStroke() { v = 0; back = false; peak = 0; fired = false; chargeV = 0; }
-// Velocidade no eixo do comprimento (+ = para a frente). Só taca se primeiro foi para trás.
-function stroke(a, dt, now) {
-  if (fired) return;
-  if ($('#invShot').checked) a = -a;
-  v = v * 0.985 + a * dt;
-  if (v < -0.1) { back = true; backAt = now; }
-  else if (v < 0.2 && now - backAt > 2500) back = false;          // ficou parado: recomeça
-  chargeV = back ? Math.max(0, Math.min(1, -v / 0.5)) : 0;
-  if (!back || v < 0.2) return;
-  if (v >= peak) peak = v;
-  else if (v < peak * 0.85) fire((peak - 0.15) / 1.2);               // passou do pico: solta a tacada
-}
-function fire(power) {
-  fired = true;
-  send({ t: 'shoot', power: Math.max(0.03, Math.min(1, power)), sx: spin.x, sy: spin.y });
-  buzz([30, 30, 60]);
-}
-
-setInterval(() => {
-  if (aimAcc) { send({ t: 'aim', d: aimAcc }); aimAcc = 0; }
-  if (striking && !fired && Math.abs(chargeV - sentCharge) > 0.02) { sentCharge = chargeV; send({ t: 'charge', v: chargeV }); }
-  $('#meter').style.width = (striking ? chargeV * 100 : 0) + '%';
-}, 40);
+pad.onpointerdown = e => { pad.setPointerCapture(e.pointerId); pad.held = true; setSpin(e); };
+pad.onpointermove = e => pad.held && setSpin(e);
+pad.onpointerup = pad.onpointercancel = () => (pad.held = false);
+pad.ondblclick = () => { spin = { x: 0, y: 0 }; render(); };
 
 /* ---------- botões ---------- */
-function hold(el, fn) {   // segurar = repetir
-  let t;
-  el.addEventListener('pointerdown', () => { fn(); t = setInterval(fn, 70); });
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, () => clearInterval(t));
-}
-$('#ok').onclick = () => { send({ t: 'lock' }); buzz(20); };
-$('#unlock').onclick = () => send({ t: 'unlock' });
-$('#prev').onclick = () => send({ t: 'snap', dir: 1 });
-$('#next').onclick = () => send({ t: 'snap', dir: -1 });
-hold($('#fineL'), () => send({ t: 'aim', d: 0.004 }));
-hold($('#fineR'), () => send({ t: 'aim', d: -0.004 }));
-$('#manual').onclick = () => send({ t: 'shoot', power: $('#power').value / 100, sx: spin.x, sy: spin.y });
-$('#again').onclick = () => send({ t: 'restart' });
-document.querySelectorAll('#pockets button').forEach(b => (b.onclick = () => send({ t: 'call', pocket: +b.dataset.p })));
-
-const sp = $('#spin');
-function setSpin(e) {
-  const r = sp.getBoundingClientRect();
-  let x = (e.clientX - r.left) / r.width * 2 - 1, y = 1 - (e.clientY - r.top) / r.height * 2;
-  const l = Math.hypot(x, y);
-  if (l > 1) { x /= l; y /= l; }
-  spin = { x, y };
-  $('#dot').style.left = 50 + x * 40 + '%';
-  $('#dot').style.top = 50 - y * 40 + '%';
-}
-sp.addEventListener('pointerdown', setSpin);
-sp.addEventListener('pointermove', e => e.buttons && setSpin(e));
-
-let padAt = null;   // bola na mão: arrastar move a branca
-$('#pad').addEventListener('pointerdown', e => (padAt = [e.clientX, e.clientY]));
-$('#pad').addEventListener('pointermove', e => {
-  if (!padAt) return;
-  send({ t: 'move', dx: (e.clientX - padAt[0]) * 0.003, dy: (e.clientY - padAt[1]) * 0.003 });
-  padAt = [e.clientX, e.clientY];
+document.querySelectorAll('[data-snap]').forEach(b => (b.onclick = () => myPhase() === 'aim' && send({ t: 'snap', dir: +b.dataset.snap })));
+document.querySelectorAll('[data-fine]').forEach(b => {
+  let to, iv;
+  const step = () => myPhase() === 'aim' && setAim(aimA + b.dataset.fine * 0.003);
+  const end = () => { clearTimeout(to); clearInterval(iv); };
+  b.onpointerdown = () => { step(); to = setTimeout(() => (iv = setInterval(step, 60)), 350); };
+  b.onpointerup = b.onpointerleave = b.onpointercancel = end;
 });
-for (const ev of ['pointerup', 'pointercancel']) $('#pad').addEventListener(ev, () => (padAt = null));
+$('#hand').onclick = () => { hand = !hand; render(); };
+$('#ovBtn').onclick = () => send({ t: 'start' });
+['↖', '↑', '↗', '↙', '↓', '↘'].forEach((s, i) => {
+  const b = document.createElement('button');
+  b.textContent = s;
+  b.onclick = () => send({ t: 'call', pocket: i });
+  $('#pk').appendChild(b);
+});
+
+/* ---------- tela ---------- */
+function render() {
+  if (!st || slot < 0) return;
+  const ph = myPhase(), n = st.players.filter(Boolean).length, g = st.groups?.[slot];
+  if (used && performance.now() - usedAt > 2500) used = false;
+  setText($('#me'), `${localStorage.pname || 'Jogador'} · J${slot + 1}`);
+  setText($('#info'), g ? `${g === 'solid' ? 'Lisas' : 'Listradas'} · faltam ${st.left[g]}` : '');
+  setText($('#turn'), st.winner != null ? (st.winner === slot ? 'VOCÊ VENCEU 🏆' : 'Fim de jogo') : ph ? 'SUA VEZ' : st.phase === 'lobby' ? 'Sala' : 'Aguarde');
+  $('#turn').classList.toggle('me', !!ph);
+  setText($('#msg'), st.msg || '');
+
+  let big = '', txt = '', btn = '';
+  if (st.phase === 'lobby') { big = '🎱'; txt = `${n}/2 jogadores na mesa`; btn = 'Iniciar partida'; }
+  else if (st.phase === 'over') { big = st.winner === slot ? '🏆' : '🎱'; txt = `${nameOf(st.winner)} venceu!`; btn = 'Nova partida'; }
+  else if (st.phase === 'count') txt = st.countSub || '';
+  else if (!ph) { big = AIM.includes(st.phase) ? '👀' : '⏳'; txt = AIM.includes(st.phase) ? `Vez de ${nameOf(st.turn)}` : 'Bolas rolando…'; }
+  $('#ov').classList.toggle('on', st.phase === 'count' || !!txt);
+  if (st.phase !== 'count') setText($('#ovBig'), big);
+  setText($('#ovTxt'), txt);
+  $('#ovBtn').hidden = !btn;
+  setText($('#ovBtn'), btn);
+
+  $('#eight').hidden = !(ph && st.onEight?.[st.turn]);
+  [...$('#pk').children].forEach((b, i) => b.classList.toggle('on', st.called === i));
+  const canHand = ph === 'aim' && st.ballInHand;
+  if (!canHand) hand = false;
+  $('#hand').hidden = !canHand;
+  $('#hand').classList.toggle('on', hand);
+  setText($('#tip'), !ph ? '' : ph === 'strike' ? 'Mira travada: puxe a barra' : hand ? 'Arraste para mover a branca' : 'Arraste para girar o taco');
+
+  const off = !ph || used;
+  bar.classList.toggle('off', off);
+  $('#fill').style.height = `${pull * 100}%`;
+  $('#knob').style.transform = `translateY(${pull * (bar.clientHeight * 0.8)}px)`;
+  setText($('#knob'), used ? '✓' : pull > 0 ? `${Math.round(pull * 100)}%` : '▼\npuxe');
+  $('#dot').style.left = `${50 + spin.x * 50}%`;
+  $('#dot').style.top = `${50 - spin.y * 50}%`;
+}
+
+function resize() {
+  const d = devicePixelRatio || 1, b = felt.getBoundingClientRect();
+  felt.width = Math.max(1, b.width * d) | 0;
+  felt.height = Math.max(1, b.height * d) | 0;
+}
+addEventListener('resize', () => { resize(); render(); });
+
+// Taco afinando da ponta (azul) ao cabo (escuro)
+const CUE = [[0, '#3a7bd5'], [0.015, '#3a7bd5'], [0.016, '#f4f1ea'], [0.04, '#f4f1ea'], [0.041, '#ecd3a0'], [0.62, '#d4a865'], [0.63, '#1b1b1b'], [0.645, '#1b1b1b'], [0.646, '#5a2a12'], [1, '#2a1208']];
+function draw() {
+  const w = felt.width, h = felt.height, d = w / (felt.clientWidth || 1), cx = w / 2, cy = h / 2, s = Math.min(w, h);
+  const bg = ctx.createRadialGradient(cx, cy, s * 0.1, cx, cy, Math.max(w, h) * 0.7);
+  bg.addColorStop(0, '#23894f'); bg.addColorStop(1, '#0f4a2b');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  const ph = myPhase(), r = s * 0.065, dx = Math.cos(aimA), dy = Math.sin(aimA), far = Math.hypot(w, h);
+
+  ctx.lineWidth = 2 * d;
+  ctx.strokeStyle = 'rgba(255,255,255,.07)';
+  ctx.beginPath(); ctx.arc(cx, cy, s * 0.42, 0, 7); ctx.stroke();
+  if (!hand) {                                           // linha de mira
+    ctx.setLineDash([10 * d, 8 * d]);
+    ctx.strokeStyle = 'rgba(255,255,255,.7)';
+    ctx.beginPath(); ctx.moveTo(cx + dx * r * 1.4, cy + dy * r * 1.4); ctx.lineTo(cx + dx * far, cy + dy * far); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  const ball = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
+  ball.addColorStop(0, '#fff'); ball.addColorStop(1, '#c9c4b8');
+  ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 8 * d; ctx.shadowOffsetY = 3 * d;
+  ctx.fillStyle = ball; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+  if (hand) {
+    ctx.shadowColor = 'transparent';
+    ctx.setLineDash([6 * d, 6 * d]); ctx.strokeStyle = '#ffd54a';
+    ctx.beginPath(); ctx.arc(cx, cy, r * 1.8, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    return;
+  }
+  const start = r + 6 * d + (barY != null ? pull : 0) * s * 0.28, len = Math.max(w, h) * 0.9;
+  ctx.save();
+  ctx.globalAlpha = ph ? 1 : 0.35;
+  ctx.translate(cx, cy); ctx.rotate(aimA + Math.PI);
+  const cg = ctx.createLinearGradient(start, 0, start + len, 0);
+  CUE.forEach(([o, c]) => cg.addColorStop(o, c));
+  ctx.fillStyle = cg;
+  ctx.beginPath();
+  ctx.moveTo(start, -3.5 * d); ctx.lineTo(start + len, -9 * d); ctx.lineTo(start + len, 9 * d); ctx.lineTo(start, 3.5 * d);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.shadowColor = 'transparent';
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+  if (!st || slot < 0) return;
+  const now = performance.now(), ph = myPhase();
+  if (st.phase === 'count') {
+    const left = Math.max(0, countEnd - now) / 1000;
+    setText($('#ovBig'), Math.min(st.countTotal, Math.floor(st.countTotal - left) + 1));
+  }
+  setText($('#timer'), ph === 'aim' && st.timeLeft != null ? `${Math.ceil(Math.max(0, deadline - now) / 1000)}s` : ph === 'strike' ? 'TACADA!' : '');
+  draw();
+}
+loop();
 
 async function wake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wake());
