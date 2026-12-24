@@ -194,7 +194,11 @@ const pocketRing = ring(0x4dff88), callRing = ring(0xffd54a);
 
 /* ---------------- estado do jogo ---------------- */
 let balls = P.rack(), rules = G.newRules(0), players = [null, null];
+// Fases do turno: aim (posicionar, 30 s) → strike (mira travada, esperando a tacada) → shoot → moving
 let aim = 0, phase = 'aim', gap = 0.03, charge = 0, mouseCharge = null, anim = null, spin = null, shot = null, acc = 0;
+const AIM_TIME = 30000, leaveTimers = [];
+let aimEnd = 0, aimLeft = AIM_TIME, qrHidden = false;
+const timerOn = () => players.some(Boolean);          // sem celular (mouse) não tem cronômetro
 meshes.forEach(orient);
 
 const free = (x, y, skip) => Math.abs(x) <= W / 2 - R && Math.abs(y) <= H / 2 - R &&
@@ -226,15 +230,40 @@ function snap(dir) {
   if (best != null) aim = best;
 }
 
-function shoot(power, sx = 0, sy = 0) {
+function startAim(ms = AIM_TIME) {
+  phase = 'aim';
+  charge = 0;
+  aimEnd = timerOn() ? performance.now() + ms : 0;
+}
+
+// "OK" no celular (ou tempo esgotado): trava a mira e libera a tacada
+function lockAim(auto) {
   if (phase !== 'aim') return;
+  const c = balls[0];
+  if (rules.ballInHand && !okCue(c.x, c.y)) {
+    if (!auto) return banner('Posição inválida para a branca', 'small');
+    spot(0, c.x, c.y, okCue);
+  }
+  if (G.onEight(rules, balls, rules.turn) && rules.called == null) {
+    const p = P.predict(balls, aim).pocket;
+    if (p >= 0) rules.called = p;
+    else if (!auto) return banner('Bola 8: escolha a caçapa no celular', 'small');
+  }
+  aimLeft = Math.max(5000, aimEnd - performance.now());
+  phase = 'strike';
+  charge = 0;
+  if (auto) banner('Tempo esgotado: mira travada', 'small');
+  hud(); sendState();
+}
+
+function shoot(power, sx = 0, sy = 0, mouse = false) {
+  if (!(phase === 'strike' || (mouse && phase === 'aim'))) return;
   const c = balls[0];
   if (rules.ballInHand && !okCue(c.x, c.y)) return banner('Posição inválida para a branca', 'small');
   const eight = G.onEight(rules, balls, rules.turn);
   if (eight && rules.called == null) {
     const p = P.predict(balls, aim).pocket;
-    if (p < 0) return banner('Bola 8: escolha a caçapa no celular', 'small');
-    rules.called = p;
+    if (p >= 0) rules.called = p;
   }
   shot = { firstHit: null, railAfter: false, pocketed: [], rails: new Set(), onEight: eight, eightPocket: null };
   spin = { top: +sy || 0, side: +sx || 0, done: false };
@@ -274,8 +303,8 @@ function endShot() {
   }
   if (rules.respot8) { spot(8, P.FOOT.x, P.FOOT.y, (x, y) => free(x, y, 8)); rules.respot8 = false; }
   if (!balls[0].on) spot(0, P.HEAD_X - (rules.kitchen ? 0.12 : 0), 0, okCue);
-  phase = rules.winner != null ? 'over' : 'aim';
-  charge = 0;
+  if (rules.winner != null) phase = 'over';
+  else startAim();
   if (rules.winner != null) banner(`🏆 ${nameOf(rules.winner)} venceu!`);
   else if (foul) banner(`Falta de ${nameOf(shooter)}!`);
   else if (rules.turn !== shooter) banner(`Vez de ${nameOf(rules.turn)}`, 'small');
@@ -286,7 +315,7 @@ function restart() {
   const first = rules.winner != null ? 1 - rules.winner : 0;   // quem perdeu quebra
   balls = P.rack(); meshes.forEach(orient);
   rules = G.newRules(first);
-  phase = 'aim'; aim = 0; charge = 0;
+  startAim(); aim = 0;
   hud(); sendState();
 }
 
@@ -306,21 +335,43 @@ function sendState() {
   send({
     t: 'state', turn: rules.turn, groups: rules.groups, ballInHand: rules.ballInHand, kitchen: rules.kitchen,
     called: rules.called, winner: rules.winner, msg: rules.msg, phase, players: players.map(p => !!p),
+    timeLeft: phase === 'aim' && aimEnd ? Math.max(0, (aimEnd - performance.now()) / 1000) : null,
     onEight: [0, 1].map(p => G.onEight(rules, balls, p)), left: { solid: G.left(balls, 'solid'), stripe: G.left(balls, 'stripe') },
   });
 }
 
 function onMessage(m) {
-  if (m.t === 'players') { players = m.list; hud(); return sendState(); }
+  if (m.t === 'players') return onPlayers(m.list);
   if (m.p == null) return;
   if (m.t === 'restart') return phase === 'over' && restart();
   if (m.p !== rules.turn && players[rules.turn]) return;      // só o jogador da vez (ou qualquer um, se jogar sozinho)
   if (m.t === 'aim' && phase === 'aim') aim -= m.d;
   else if (m.t === 'snap' && phase === 'aim') snap(-Math.sign(m.dir));
-  else if (m.t === 'charge') charge = Math.max(0, Math.min(1, +m.v || 0));
-  else if (m.t === 'shoot') shoot(m.power, m.sx, m.sy);
   else if (m.t === 'move' && phase === 'aim' && rules.ballInHand) moveCue(+m.dx || 0, +m.dy || 0);
+  else if (m.t === 'lock') lockAim(false);
+  else if (m.t === 'unlock' && phase === 'strike') { startAim(aimLeft); hud(); sendState(); }
+  else if (m.t === 'charge' && phase === 'strike') charge = Math.max(0, Math.min(1, +m.v || 0));
+  else if (m.t === 'shoot') shoot(m.power, m.sx, m.sy);
   else if (m.t === 'call' && G.onEight(rules, balls, rules.turn)) { rules.called = m.pocket; sendState(); }
+}
+
+// Se alguém sai e não volta em 8 s (tela apagou, Wi-Fi caiu…), a partida é encerrada.
+function onPlayers(list) {
+  const prev = players;
+  players = list;
+  [0, 1].forEach(p => {
+    if (players[p]) return clearTimeout(leaveTimers[p]);
+    if (!prev[p]) return;
+    banner(`${prev[p].name} desconectou…`, 'small');
+    leaveTimers[p] = setTimeout(() => {
+      if (players[p]) return;
+      restart();
+      rules.msg = `${prev[p].name} saiu: partida encerrada`;
+      banner(rules.msg, 'small'); hud(); sendState();
+    }, 8000);
+  });
+  if (phase === 'aim' && timerOn() && !aimEnd) aimEnd = performance.now() + AIM_TIME;
+  hud(); sendState();
 }
 
 /* ---------------- HUD ---------------- */
@@ -335,7 +386,10 @@ function hud() {
     el.querySelector('.balls').innerHTML = g ? (G.onEight(rules, balls, p) ? [8] : balls.filter(b => b.on && b.id && G.groupOf(b.id) === g).map(b => b.id)).map(chip).join('') : '';
   });
   $('#msg').textContent = rules.msg;
-  $('#join').classList.toggle('big', !players[0] && !players[1]);
+  // QR: grande sem ninguém; pequeno esperando o 2º; some com 2 jogadores ou partida em andamento
+  const n = players.filter(Boolean).length;
+  $('#join').classList.toggle('big', n === 0);
+  $('#join').classList.toggle('hide', qrHidden || n === 2 || (n === 1 && !rules.breakShot));
 }
 let bannerT;
 function banner(text, cls = '') {
@@ -383,26 +437,27 @@ addEventListener('pointermove', e => {
 });
 renderer.domElement.addEventListener('pointerdown', e => {
   if (AC && !soundOn()) { AC.resume(); return; }
-  if (phase !== 'aim') return;
+  if (phase !== 'aim' && phase !== 'strike') return;
   const p = tablePoint(e), c = balls[0];
   if (rules.ballInHand && p && Math.hypot(p[0] - c.x, p[1] - c.y) < 3 * R) drag = true;
   else mouseCharge = performance.now();
 });
 addEventListener('pointerup', () => {
   if (drag) drag = false;
-  else if (mouseCharge != null) { const pw = Math.min(1, (performance.now() - mouseCharge) / 1200); mouseCharge = null; shoot(pw); }
+  else if (mouseCharge != null) { const pw = Math.min(1, (performance.now() - mouseCharge) / 1200); mouseCharge = null; shoot(pw, 0, 0, true); }
 });
 addEventListener('keydown', e => {
   if (e.key === 'r' || e.key === 'R') restart();
-  if (e.key === 'q' || e.key === 'Q') $('#join').classList.toggle('hide');
+  if (e.key === 'q' || e.key === 'Q') { qrHidden = !qrHidden; hud(); }
   if (e.key === 'ArrowLeft') aim -= 0.003;
   if (e.key === 'ArrowRight') aim += 0.003;
 });
 
 /* ---------------- loop ---------------- */
+const timerEl = $('#timer');
 const clock = new THREE.Clock(), STEP = 1 / 1000, q = new THREE.Quaternion(), axis = new THREE.Vector3();
 function frame() {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const dt = Math.min(clock.getDelta(), 0.1);   // física em tempo real mesmo a 10 fps (projetor fraco)
   if (phase === 'shoot') {
     anim.t += dt;
     gap = anim.from * Math.max(0, 1 - anim.t / 0.08);
@@ -417,10 +472,16 @@ function frame() {
     while (acc >= STEP) { P.step(balls, STEP, ev, spin); acc -= STEP; }
     handleEvents(ev);
     if (!P.moving(balls) && !meshes.some(m => m.userData.fall)) endShot();
-  } else if (phase === 'aim') {
+  } else if (phase === 'aim' || phase === 'strike') {
     const pull = mouseCharge != null ? Math.min(1, (performance.now() - mouseCharge) / 1200) : charge;
     gap += (0.025 + pull * 0.22 - gap) * Math.min(1, dt * 18);
   }
+  // cronômetro da etapa de posicionar
+  if (phase === 'aim' && !timerOn()) aimEnd = 0;
+  if (phase === 'aim' && aimEnd && performance.now() > aimEnd) lockAim(true);
+  const left = phase === 'aim' && aimEnd ? Math.ceil(Math.max(0, aimEnd - performance.now()) / 1000) : null;
+  const tt = phase === 'strike' ? 'TACADA!' : left != null ? `${left}s` : '';
+  if (timerEl.textContent !== tt) { timerEl.textContent = tt; timerEl.classList.toggle('low', left != null && left <= 5); }
   draw(dt);
   renderer.render(scene, camera);
   adapt();
@@ -473,7 +534,7 @@ function draw(dt) {
     } else m.visible = false;
   });
 
-  const c = balls[0], aiming = phase === 'aim';
+  const c = balls[0], aiming = phase === 'aim' || phase === 'strike';
   cue.visible = (aiming || phase === 'shoot') && c.on;
   if (cue.visible) {
     lift += (cueLift(c) - lift) * Math.min(1, dt * 12);
@@ -499,7 +560,7 @@ function draw(dt) {
   callRing.visible = rules.called != null;
   if (callRing.visible) { const p = P.POCKETS[rules.called]; callRing.position.set(p.x, 0.005, p.y); callRing.scale.setScalar(1.25); }
 
-  meshes[0].material.emissive.setHex(aiming && rules.ballInHand && !okCue(c.x, c.y) ? 0x880000 : 0);
+  meshes[0].material.emissive.setHex(phase === 'aim' && rules.ballInHand && !okCue(c.x, c.y) ? 0x880000 : 0);
 }
 
 scene.traverse(o => { if (o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 0.35; });

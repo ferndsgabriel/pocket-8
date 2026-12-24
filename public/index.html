@@ -19,7 +19,10 @@
   .balls i { width: 24px; height: 24px; border-radius: 50%; font: 700 10px/24px system-ui; font-style: normal; text-align: center; color: #111;
     background: radial-gradient(circle, #f5f1e6 0 36%, var(--c) 38%); box-shadow: inset -3px -3px 6px rgba(0,0,0,.35) }
   .balls i.st { background: radial-gradient(circle, #f5f1e6 0 36%, transparent 38%), linear-gradient(#f5f1e6 22%, var(--c) 22% 78%, #f5f1e6 78%) }
-  #msg { flex: 1; text-align: center; font-size: 18px; padding-top: 14px; text-shadow: 0 2px 8px #000 }
+  #center { flex: 1; text-align: center; text-shadow: 0 2px 8px #000 }
+  #msg { font-size: 18px; padding-top: 14px }
+  #timer { font-size: 44px; font-weight: 800; margin-top: 4px; color: #ffd54a }
+  #timer.low { color: #ff6b5a }
   #boot { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 40px; text-align: center; white-space: pre-line; font-size: 22px; background: #08090b }
   #boot.err { color: #ff9a9a }
   #fps { position: fixed; left: 8px; top: 4px; font-size: 11px; opacity: .45; pointer-events: none }
@@ -54,7 +57,7 @@
   </script>
   <div id="hud">
     <div class="pl" id="p0"><div class="name"></div><div class="status"></div><div class="balls"></div></div>
-    <div id="msg"></div>
+    <div id="center"><div id="msg"></div><div id="timer"></div></div>
     <div class="pl" id="p1"><div class="name"></div><div class="status"></div><div class="balls"></div></div>
   </div>
   <div id="banner"></div>

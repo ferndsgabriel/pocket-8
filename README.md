@@ -42,9 +42,11 @@ O APK é gerado sozinho pelo GitHub Actions a cada push na `main` e fica anexado
 
 | Ação | Movimento |
 |---|---|
-| Mirar | Celular deitado, com o topo apontando para a mesa: **gire para os lados** |
-| Trocar de bola | **Giro rápido** para o lado (ou os botões ◀ ▶) |
-| Tacada | **Segure o botão**, puxe o celular para trás e **empurre para frente**: a força vem da velocidade |
+| 1. Posicionar (30 s) | Celular deitado, com o topo apontando para a tela: **gire o celular** para mirar e aperte **OK**. Se o tempo acabar, a mira trava sozinha |
+| Trocar de bola | **Giro rápido** para o lado (ou os botões ◀ ▶; ‹ › fazem o ajuste fino) |
+| 2. Atacar | **Puxe o celular para trás e empurre para frente**: a força vem da velocidade. Empurrar sem ter puxado antes não taca |
+| Sensores | O celular mostra se o giroscópio e o acelerômetro estão ativos. No Android não existe pedido de permissão; se aparecer "sem resposta", libere em Chrome › Configurações do site › Sensores de movimento |
+| Alguém saiu | Se um celular não volta em 8 s, a partida é encerrada |
 | Efeito | Toque na bolinha branca (em cima = segue, embaixo = volta, lados = efeito na tabela) |
 | Bola na mão | Arraste na área amarela |
 | Bola 8 | Escolha a caçapa (ou ela é cantada pela mira) |
