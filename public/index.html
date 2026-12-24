@@ -20,7 +20,10 @@
     background: radial-gradient(circle, #f5f1e6 0 36%, var(--c) 38%); box-shadow: inset -3px -3px 6px rgba(0,0,0,.35) }
   .balls i.st { background: radial-gradient(circle, #f5f1e6 0 36%, transparent 38%), linear-gradient(#f5f1e6 22%, var(--c) 22% 78%, #f5f1e6 78%) }
   #msg { flex: 1; text-align: center; font-size: 18px; padding-top: 14px; text-shadow: 0 2px 8px #000 }
-  #banner { position: fixed; inset: 0; display: grid; place-items: center; font-size: 64px; font-weight: 800; pointer-events: none; opacity: 0; transition: opacity .3s; text-shadow: 0 4px 30px #000 }
+  #boot { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 40px; text-align: center; white-space: pre-line; font-size: 22px; background: #08090b }
+  #boot.err { color: #ff9a9a }
+  #fps { position: fixed; left: 8px; top: 4px; font-size: 11px; opacity: .45; pointer-events: none }
+  #banner { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: grid; place-items: center; font-size: 64px; font-weight: 800; pointer-events: none; opacity: 0; transition: opacity .3s; text-shadow: 0 4px 30px #000 }
   #banner.show { opacity: 1 }
   #banner.small { font-size: 34px }
   #join { position: fixed; right: 20px; bottom: 20px; display: flex; gap: 12px; align-items: center; max-width: 380px; padding: 12px; border-radius: 14px; background: rgba(15,17,20,.85); font-size: 14px; transition: .3s }
@@ -31,9 +34,24 @@
   #url { color: #ffd54a; word-break: break-all }
   #sound { position: fixed; left: 20px; bottom: 20px; font-size: 13px; opacity: .6 }
 </style>
-<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
 </head>
 <body>
+  <!-- Diagnóstico: se a mesa não subir, mostra o motivo na tela (útil em projetor/TV) -->
+  <div id="boot">Carregando a mesa…</div>
+  <div id="fps"></div>
+  <script>
+    (function () {
+      var box = document.getElementById('boot');
+      function gl(t) { try { return !!document.createElement('canvas').getContext(t); } catch (e) { return false; } }
+      function info() {
+        var m = navigator.userAgent.match(/Chrome\/([\d.]+)/);
+        return 'WebView Chrome ' + (m ? m[1] : '?') + ' · WebGL2: ' + (gl('webgl2') ? 'sim' : 'não') + ' · WebGL1: ' + (gl('webgl') ? 'sim' : 'não');
+      }
+      function fail(text) { if (!box.parentNode) return; box.className = 'err'; box.textContent = text + '\n\n' + info(); }
+      window.onerror = function (msg, src, line) { fail('Erro: ' + msg + ' (' + String(src || '').split('/').pop() + ':' + line + ')'); };
+      setTimeout(function () { if (!window.__ok) fail('A mesa não iniciou.'); }, 12000);
+    })();
+  </script>
   <div id="hud">
     <div class="pl" id="p0"><div class="name"></div><div class="status"></div><div class="balls"></div></div>
     <div id="msg"></div>
@@ -45,6 +63,6 @@
     <div><b>Entre pelo celular (máx. 2)</b><br>Escaneie o QR ou acesse<br><span id="url"></span><br><small>Na 1ª vez, aceite o aviso de segurança (certificado da rede local).</small></div>
   </div>
   <div id="sound">🔇 Clique na mesa para ativar o som · Mouse: mirar, segurar e soltar · R: nova partida · Q: esconder QR</div>
-  <script type="module" src="/game.js"></script>
+  <script src="/game.bundle.js"></script>
 </body>
 </html>

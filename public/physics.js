@@ -17,7 +17,7 @@ const LONG = [[-W / 2 + CM, -H / 2], [-SM, -H / 2], [-SM - 0.012, -H / 2 - CW], 
 const SHORT = [[-W / 2, H / 2 - CM], [-W / 2, -H / 2 + CM], [-W / 2 - CW, -H / 2 + CM - CW], [-W / 2 - CW, H / 2 - CM + CW]];
 export const CUSHIONS = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sy]) => LONG.map(([x, y]) => [x * sx, y * sy]))
   .concat([1, -1].map(sx => SHORT.map(([x, y]) => [x * sx, y])));
-const SEGS = CUSHIONS.flatMap(([a, b, b2, a2]) => [[...a2, ...a], [...a, ...b], [...b, ...b2]]);
+const SEGS = [].concat(...CUSHIONS.map(([a, b, b2, a2]) => [[...a2, ...a], [...a, ...b], [...b, ...b2]]));
 
 export function rack() {
   const balls = Array.from({ length: 16 }, (_, id) => ({ id, x: 0, y: 0, vx: 0, vy: 0, on: true }));

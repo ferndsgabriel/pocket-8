@@ -11,18 +11,19 @@ const colorOf = id => COLORS[id > 8 ? id - 8 : id];
 
 /* ---------------- cena ---------------- */
 const LOW = /Android/i.test(navigator.userAgent) || location.search.includes('leve');   // projetor/TV: GPU mais fraca
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(LOW ? 1 : Math.min(devicePixelRatio, 2));
+const Mat = LOW ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;              // sem verniz no modo leve
+let pixelScale = LOW ? 1 : Math.min(devicePixelRatio, 2);
+const renderer = new THREE.WebGLRenderer({ antialias: !LOW, powerPreference: 'high-performance' });
+renderer.setPixelRatio(pixelScale);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x08090b);
 scene.fog = new THREE.Fog(0x08090b, 5, 12);
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.3;
+if (!LOW) scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
 const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 40);
 function resize() {
@@ -36,7 +37,7 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x20160e, 0.25));
+scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x20160e, LOW ? 0.9 : 0.25));
 for (const x of [-0.8, 0, 0.8]) {
   const s = new THREE.SpotLight(0xffeccc, 6, 5, 0.9, 0.6, 1.5);
   s.position.set(x, 1.45, 0);
@@ -75,7 +76,7 @@ const woodTex = canvasTex(1024, 128, (g, w, h) => {
 
 const feltMat = new THREE.MeshStandardMaterial({ color: 0x1d7044, roughness: 0.95, map: feltTex });
 const cushionMat = new THREE.MeshStandardMaterial({ color: 0x175c38, roughness: 0.9, map: feltTex });
-const woodMat = new THREE.MeshPhysicalMaterial({ map: woodTex, roughness: 0.45, clearcoat: 0.8, clearcoatRoughness: 0.2 });
+const woodMat = new Mat({ map: woodTex, roughness: 0.45, clearcoat: 0.8, clearcoatRoughness: 0.2 });
 const blackMat = new THREE.MeshStandardMaterial({ color: 0x040404, roughness: 0.9, side: THREE.DoubleSide });
 
 /* ---------------- mesa ---------------- */
@@ -150,7 +151,7 @@ const meshes = Array.from({ length: 16 }, (_, id) => {
       g.fillText(id, x, h / 2 + 2);
     }
   });
-  const m = new THREE.Mesh(ballGeo, new THREE.MeshPhysicalMaterial({ map, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }));
+  const m = new THREE.Mesh(ballGeo, new Mat(LOW ? { map, roughness: 0.25 } : { map, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }));
   m.castShadow = true;
   scene.add(m);
   return m;
@@ -166,7 +167,7 @@ const cueTex = canvasTex(8, 1024, (g, w, h) => {
 });
 const cueGeo = new THREE.CylinderGeometry(0.0062, 0.0145, 1.46, 24);
 cueGeo.rotateZ(-Math.PI / 2); cueGeo.translate(-0.73, 0, 0);    // ponta em x=0, cabo em x=-1.46
-const cueMesh = new THREE.Mesh(cueGeo, new THREE.MeshPhysicalMaterial({ map: cueTex, roughness: 0.35, clearcoat: 0.6 }));
+const cueMesh = new THREE.Mesh(cueGeo, new Mat({ map: cueTex, roughness: 0.35 }));
 cueMesh.castShadow = true;
 const cue = new THREE.Group(), cueTilt = new THREE.Group();
 cueTilt.rotation.z = -0.09; cueTilt.add(cueMesh); cue.add(cueTilt); scene.add(cue);
@@ -422,7 +423,20 @@ function frame() {
   }
   draw(dt);
   renderer.render(scene, camera);
+  adapt();
   requestAnimationFrame(frame);
+}
+
+// Resolução dinâmica: se ficar abaixo de ~28 fps, reduz a resolução até 50%.
+let perfT = performance.now(), perfN = 0;
+function adapt() {
+  perfN++;
+  const now = performance.now();
+  if (now - perfT < 2000) return;
+  const fps = perfN * 1000 / (now - perfT);
+  perfT = now; perfN = 0;
+  if (fps < 28 && pixelScale > 0.5) { pixelScale = Math.max(0.5, pixelScale * 0.8); renderer.setPixelRatio(pixelScale); }
+  if (LOW) $('#fps').textContent = `${Math.round(fps)} fps · ${pixelScale.toFixed(2)}x · WebGL${renderer.capabilities.isWebGL2 ? '2' : '1'}`;
 }
 
 // Inclinação mínima do taco para passar por cima da tabela, da madeira e de outras bolas
@@ -488,5 +502,8 @@ function draw(dt) {
   meshes[0].material.emissive.setHex(aiming && rules.ballInHand && !okCue(c.x, c.y) ? 0x880000 : 0);
 }
 
+scene.traverse(o => { if (o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 0.35; });
 hud();
 frame();
+window.__ok = true;                       // avisa o diagnóstico do index.html que a mesa subiu
+$('#boot')?.remove();

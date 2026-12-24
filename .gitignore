@@ -8,3 +8,4 @@ android/app/build/
 android/app/src/main/assets/
 android/local.properties
 android/build.log
+public/game.bundle.js
