@@ -1,6 +1,7 @@
 // Testes rápidos da física e das regras: npm test
 import * as P from '../public/physics.js';
 import * as G from '../public/rules.js';
+import * as AI from '../public/ai.js';
 
 let fails = 0;
 const ok = (cond, name, info = '') => { console.log(`${cond ? '✔' : '✘'} ${name} ${info}`); if (!cond) fails++; };
@@ -40,6 +41,37 @@ ok(s.turn === 1 && s.ballInHand, 'acertar bola do adversário = falta');
 s = Object.assign(G.newRules(0), { breakShot: false });
 G.evaluate(s, { firstHit: 8, railAfter: true, pocketed: [8], onEight: false }, b);
 ok(s.winner === 1, '8 antes da hora = derrota');
+
+// computador
+b = P.rack(); b.forEach(o => (o.on = o.id === 0 || o.id === 3));
+Object.assign(b[0], { x: 0, y: 0 }); Object.assign(b[3], { x: 0.8, y: 0.3 });
+s = Object.assign(G.newRules(0), { breakShot: false, ballInHand: false, kitchen: false, groups: ['solid', 'stripe'] });
+let pl = AI.plan(b, s);
+ok(pl.pocket === 5 && AI.simulate(b, pl.ang, pl.power).pocketed.includes(3), 'computador encaçapa bola fácil', `(força ${pl.power.toFixed(2)})`);
+
+// computador contra computador: uma partida inteira sem travar
+b = P.rack(); s = G.newRules(0);
+let shots = 0, pots = 0, think = 0;
+while (s.winner == null && shots < 80) {
+  const t0 = performance.now(), p = AI.plan(b, s);
+  think = Math.max(think, performance.now() - t0);
+  if (p.place) Object.assign(b[0], { x: p.place[0], y: p.place[1], on: true });
+  if (p.pocket != null && G.onEight(s, b, s.turn)) s.called = p.pocket;
+  const v = AI.speedOf(p.power); Object.assign(b[0], { vx: Math.cos(p.ang) * v, vy: Math.sin(p.ang) * v });
+  const shot = { firstHit: null, railAfter: false, pocketed: [], rails: new Set(), onEight: G.onEight(s, b, s.turn), eightPocket: null };
+  for (const e of sim(b, null).ev) {
+    if (e.type === 'ball' && shot.firstHit == null && (e.a === 0 || e.b === 0)) shot.firstHit = e.a || e.b;
+    else if (e.type === 'rail') { if (shot.firstHit != null) shot.railAfter = true; if (e.a) shot.rails.add(e.a); }
+    else if (e.type === 'pocket') { shot.pocketed.push(e.a); if (e.a === 8) shot.eightPocket = e.p; }
+  }
+  pots += shot.pocketed.filter(id => id && id !== 8).length;
+  G.evaluate(s, { ...shot, breakRails: shot.rails.size }, b);
+  if (s.rerack) { b = P.rack(); s = Object.assign(G.newRules(s.turn), { msg: s.msg }); }
+  if (s.respot8) { Object.assign(b[8], { x: P.FOOT.x, y: P.FOOT.y, on: true }); s.respot8 = false; }
+  if (!b[0].on) Object.assign(b[0], { x: P.HEAD_X, y: 0, vx: 0, vy: 0, on: true });
+  shots++;
+}
+ok(s.winner != null || pots >= 10, 'computador joga uma partida', `(${shots} tacadas, ${pots} encaçapadas, vencedor ${s.winner == null ? '-' : 'J' + (s.winner + 1)}, pensa até ${think.toFixed(0)} ms)`);
 
 console.log(fails ? `\n${fails} falha(s)` : '\nTudo certo');
 process.exitCode = fails ? 1 : 0;

@@ -6,7 +6,7 @@ import { peerId, ROOM_RE } from './net.js';
 const $ = s => document.querySelector(s);
 const pid = localStorage.pid || (localStorage.pid = Math.random().toString(36).slice(2));
 const room = location.pathname.split('/')[1];
-const AIM = ['aim', 'strike'], MOVE_K = 0.002, TURN_K = 0.0022;   // giro: ~0,13° por pixel arrastado
+const AIM = ['aim', 'strike'], MOVE_K = 0.002;
 let peer = null, link = null, full = false, slot = -1, st = null;
 let aimA = 0, aimT = null, lastTouch = 0, drag = null;
 let spin = { x: 0, y: 0 }, pull = 0, barY = null, chargeAt = 0, used = false, usedAt = 0, hand = false;
@@ -16,9 +16,10 @@ const send = m => link?.open && link.send(m);
 const status = t => ($('#err').textContent = t);
 const buzz = p => navigator.vibrate?.(p);
 const show = id => document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === id));
-const mine = () => st && slot >= 0 && st.winner == null && (st.turn === slot || !st.players[st.turn]);
+const mine = () => st && slot >= 0 && st.winner == null && (st.turn === slot || (!st.players[st.turn] && st.bot !== st.turn));
 const myPhase = () => (mine() && AIM.includes(st.phase) ? st.phase : null);
 const nameOf = p => st.names?.[p] || `J${p + 1}`;
+const clock = t => `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`;
 const setText = (el, v) => { v = String(v); if (el.textContent !== v) el.textContent = v; };
 
 $('#name').value = localStorage.pname || '';
@@ -77,20 +78,27 @@ function setAim(a) {
   aimT ||= setTimeout(flushAim, 40);
 }
 function flushAim() { clearTimeout(aimT); aimT = null; send({ t: 'aimTo', a: +aimA.toFixed(4) }); }
+// segurar o taco: ele gira em volta da branca junto com o dedo (como se estivesse na mão)
+function polar(e) {
+  const r = felt.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+  return { a: Math.atan2(y, x), d: Math.hypot(x, y), s: Math.min(r.width, r.height) };
+}
 felt.onpointerdown = e => {
   if (!myPhase()) return;
   felt.setPointerCapture(e.pointerId);
-  drag = { x: e.clientX, y: e.clientY };
+  drag = { x: e.clientX, y: e.clientY, a: polar(e).a };
+  render();
 };
-// arrastar para os lados gira o taco devagar (direita = sentido horário); com "mover a branca", arrasta a bola
 felt.onpointermove = e => {
   if (!drag) return;
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  drag.x = e.clientX; drag.y = e.clientY;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y, p = polar(e);
+  let da = p.a - drag.a;
+  da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI;
+  Object.assign(drag, { x: e.clientX, y: e.clientY, a: p.a });
   if (hand) return send({ t: 'move', dx: dx * MOVE_K, dy: dy * MOVE_K });
-  if (myPhase() === 'aim') setAim(aimA + dx * TURN_K);
+  if (myPhase() === 'aim' && p.d > p.s * 0.12) setAim(aimA + da);   // perto da bola o giro fica impreciso: ignora
 };
-felt.onpointerup = felt.onpointercancel = () => { drag = null; lastTouch = performance.now(); };
+felt.onpointerup = felt.onpointercancel = () => { drag = null; lastTouch = performance.now(); render(); };
 
 /* ---------- barra de força: puxa para baixo, soltou = tacada ---------- */
 const bar = $('#bar');
@@ -164,7 +172,7 @@ function render() {
   setText($('#msg'), st.msg || '');
 
   let big = '', txt = '', btn = '';
-  if (st.phase === 'lobby') { big = '🎱'; txt = `${n}/2 jogadores na mesa`; btn = 'Iniciar partida'; }
+  if (st.phase === 'lobby') { big = '🎱'; txt = n === 1 ? 'Esperando o 2º jogador… ou jogue contra o computador' : '2/2 jogadores na mesa'; btn = n === 1 ? '🤖 Jogar contra o computador' : 'Iniciar partida'; }
   else if (st.phase === 'over') { big = st.winner === slot ? '🏆' : '🎱'; txt = `${nameOf(st.winner)} venceu!`; btn = 'Nova partida'; }
   else if (st.phase === 'count') txt = st.countSub || '';
   else if (!ph) { big = AIM.includes(st.phase) ? '👀' : '⏳'; txt = AIM.includes(st.phase) ? `Vez de ${nameOf(st.turn)}` : 'Bolas rolando…'; }
@@ -180,13 +188,13 @@ function render() {
   if (!canHand) hand = false;
   $('#hand').hidden = !canHand;
   $('#hand').classList.toggle('on', hand);
-  setText($('#tip'), !ph ? '' : ph === 'strike' ? 'Mira travada: puxe a barra' : hand ? 'Arraste para mover a branca' : '◀ arraste para os lados para girar ▶');
+  setText($('#tip'), !ph ? '' : ph === 'strike' ? 'Mira travada: puxe a barra' : hand ? 'Arraste para mover a branca' : drag ? '' : 'Segure o taco e gire');
 
   const off = !ph || used;
   bar.classList.toggle('off', off);
   $('#fill').style.height = `${pull * 100}%`;
   $('#knob').style.transform = `translateY(${pull * (bar.clientHeight * 0.8)}px)`;
-  setText($('#knob'), used ? '✓' : pull > 0 ? `${Math.round(pull * 100)}%` : '▼\npuxe');
+  setText($('#knob'), used ? '✓' : pull > 0 ? `${Math.round(pull * 100)}` : '▼');
   $('#dot').style.left = `${50 + spin.x * 50}%`;
   $('#dot').style.top = `${50 - spin.y * 50}%`;
 }
@@ -229,12 +237,13 @@ function draw() {
   const start = r + 6 * d + (barY != null ? pull : 0) * s * 0.28, len = Math.max(w, h) * 0.9;
   ctx.save();
   ctx.globalAlpha = ph ? 1 : 0.35;
+  if (drag && !hand) { ctx.shadowColor = 'rgba(255,213,74,.9)'; ctx.shadowBlur = 16 * d; ctx.shadowOffsetY = 0; }   // taco seguro: brilha
   ctx.translate(cx, cy); ctx.rotate(aimA + Math.PI);
   const cg = ctx.createLinearGradient(start, 0, start + len, 0);
   CUE.forEach(([o, c]) => cg.addColorStop(o, c));
   ctx.fillStyle = cg;
   ctx.beginPath();
-  ctx.moveTo(start, -3.5 * d); ctx.lineTo(start + len, -9 * d); ctx.lineTo(start + len, 9 * d); ctx.lineTo(start, 3.5 * d);
+  ctx.moveTo(start, -5 * d); ctx.lineTo(start + len, -13 * d); ctx.lineTo(start + len, 13 * d); ctx.lineTo(start, 5 * d);
   ctx.closePath(); ctx.fill();
   ctx.restore();
   ctx.shadowColor = 'transparent';
@@ -248,7 +257,7 @@ function loop() {
     const left = Math.max(0, countEnd - now) / 1000;
     setText($('#ovBig'), Math.min(st.countTotal, Math.floor(st.countTotal - left) + 1));
   }
-  setText($('#timer'), ph === 'aim' && st.timeLeft != null ? `${Math.ceil(Math.max(0, deadline - now) / 1000)}s` : ph === 'strike' ? 'TACADA!' : '');
+  setText($('#timer'), ph === 'aim' && st.timeLeft != null ? clock(Math.ceil(Math.max(0, deadline - now) / 1000)) : ph === 'strike' ? 'TACADA!' : '');
   draw();
 }
 loop();

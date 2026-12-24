@@ -6,7 +6,7 @@ Mesa 3D de sinuca no PC/TV para 2 jogadores, cada um usando o próprio celular c
 
 1. Abra o site na TV/PC e aperte **Iniciar partida**. A mesa cria uma sala com endereço próprio (`/<hash>`) e mostra o QR code.
 2. Cada jogador escaneia o QR com o celular (no máximo 2) e digita o nome.
-3. Quando os 2 entram, aparece a contagem 1‥5 e a partida começa. Com 1 só, aperte **Iniciar partida** no celular para treinar.
+3. Quando os 2 entram, aparece a contagem 1‥5 e a partida começa. Com 1 só, aperte **🤖 Jogar contra o computador** no celular. Se alguém entrar no meio, assume o lugar do computador.
 
 Os celulares conectam direto na mesa (WebRTC). Funciona melhor com todos no mesmo Wi-Fi.
 
@@ -15,7 +15,7 @@ Os celulares conectam direto na mesa (WebRTC). Funciona melhor com todos no mesm
 | Ação | Como |
 |---|---|
 | Troca de vez | Contagem 1‥3 antes de cada jogador |
-| Mirar (30 s) | **Arraste no feltro para os lados** para girar o taco devagar. Botões ◀ bola / bola ▶ pulam para a próxima bola; ‹ › fazem o ajuste fino. Se o tempo acabar, a mira trava |
+| Mirar (1:20) | **Segure o taco e gire**: ele acompanha o dedo em volta da branca e brilha enquanto está seguro. Botões ◀ bola / bola ▶ pulam para a próxima bola; ‹ › fazem o ajuste fino. Se o tempo acabar, a mira trava |
 | Tacar | **Puxe a barra lateral para baixo**: quanto mais puxa, mais força. **Soltou, tacou.** Depois a barra fica bloqueada até a próxima vez |
 | Efeito | Toque na bolinha branca embaixo (em cima = segue, embaixo = volta, lados = efeito na tabela). Dois toques zeram |
 | Bola na mão | Aperte **✋ Mover a branca** e arraste no feltro |

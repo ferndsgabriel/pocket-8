@@ -5,6 +5,7 @@ import * as P from './physics.js';
 import * as G from './rules.js';
 import QRCode from 'qrcode';
 import { host, newRoom, ROOM_RE } from './net.js';
+import * as AI from './ai.js';
 
 const { R, W, H } = P;
 const $ = s => document.querySelector(s);
@@ -80,7 +81,7 @@ const feltMat = new THREE.MeshStandardMaterial({ color: 0x1d7044, roughness: 0.9
 const cushionMat = new THREE.MeshStandardMaterial({ color: 0x175c38, roughness: 0.9, map: feltTex });
 const woodMat = new Mat({ map: woodTex, roughness: 0.45, clearcoat: 0.8, clearcoatRoughness: 0.2 });
 const blackMat = new THREE.MeshStandardMaterial({ color: 0x050403, roughness: 0.9, side: THREE.DoubleSide });
-const leatherMat = new THREE.MeshStandardMaterial({ color: 0x24160d, roughness: 0.55 });
+const leatherMat = new THREE.MeshStandardMaterial({ color: 0x24160d, roughness: 0.55, side: THREE.DoubleSide });
 const pocketMat = new THREE.MeshStandardMaterial({ color: 0x1c120b, roughness: 0.8, side: THREE.DoubleSide });
 
 /* ---------------- mesa ---------------- */
@@ -115,7 +116,7 @@ function trim(pts, extra) {
   });
   return out;
 }
-for (const c of P.CUSHIONS) extrude(new THREE.Shape(trim(c, 0.004)), 0.036, cushionMat, 0);
+for (const c of P.CUSHIONS) extrude(new THREE.Shape(trim(c, PR + 0.002)), 0.036, cushionMat, 0, 0.002);
 
 // madeira: retângulo externo menos (área de jogo ∪ caçapas)
 const RW = 0.14, X = W / 2 + P.CW, Y = H / 2 + P.CW, rail = rect(X + RW, Y + RW);
@@ -124,17 +125,20 @@ extrude(rail, 0.24, woodMat, -0.19, 0.006);
 
 // caçapa: tubo escuro + borda de couro só do lado de fora (não cruza a boca por onde a bola entra)
 for (const p of P.POCKETS) {
-  const liner = new THREE.Mesh(new THREE.CylinderGeometry(p.r + PR, p.r - 0.004, 0.2, 40, 1, true), pocketMat);
-  liner.position.set(p.x, -0.05, p.y);
+  const liner = new THREE.Mesh(new THREE.CylinderGeometry(p.r + PR, p.r - 0.004, 0.15, 40, 1, true), pocketMat);
+  liner.position.set(p.x, -0.075, p.y);                     // do nível do feltro para baixo
   const bottom = add(new THREE.Mesh(new THREE.CircleGeometry(p.r + 0.01, 24), blackMat), -0.15);
   bottom.position.set(p.x, -0.15, p.y);
   const side = Math.abs(p.x) < 0.1, arc = side ? Math.PI : Math.PI * 1.5;
+  const out = Math.atan2(side ? Math.sign(p.y) : p.y, side ? 0 : p.x);   // direção para fora da mesa
   const lipGeo = new THREE.TorusGeometry(p.r + PR, 0.007, 10, 40, arc).rotateZ(-arc / 2).rotateX(-Math.PI / 2);
   const lip = new THREE.Mesh(lipGeo, leatherMat);
   lip.position.set(p.x, 0.05, p.y);
-  lip.rotation.y = -Math.atan2(side ? Math.sign(p.y) : p.y, side ? 0 : p.x);
+  lip.rotation.y = -out;
   lip.castShadow = true;
-  scene.add(liner, lip);
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(p.r + PR - 0.0005, p.r + PR - 0.0005, 0.05, 40, 1, true, Math.PI / 2 - out - arc / 2, arc), leatherMat);
+  wall.position.set(p.x, 0.025, p.y);                       // parede de couro entre o feltro e a borda
+  scene.add(liner, lip, wall);
 }
 
 const diamondGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.003, 4);
@@ -213,7 +217,9 @@ const hitRing = ring(0xffffff), callRing = ring(0xffd54a);
 let balls = P.rack(), rules = G.newRules(0), players = [null, null];
 // Fases: lobby → count (contagem) → aim (posicionar, 30 s) → strike (barra de força) → shoot → moving → …
 let aim = 0, phase = 'lobby', gap = 0.03, charge = 0, mouseCharge = null, anim = null, spin = null, shot = null, acc = 0;
-const AIM_TIME = 30000, leaveTimers = [], LOBBY_MSG = 'Escaneie o QR com o celular para entrar';
+const AIM_TIME = 80000, leaveTimers = [], LOBBY_MSG = 'Escaneie o QR com o celular para entrar';
+const BOT_NAME = '🤖 Computador';
+let botSlot = null, bot = null;                       // lugar do computador quando só 1 pessoa joga
 let aimEnd = 0, aimLeft = AIM_TIME, qrHidden = false, countEnd = 0, countTotal = 0, countSub = '', placeT = null;
 rules.msg = LOBBY_MSG;
 const timerOn = () => players.some(Boolean);          // sem celular (mouse) não tem cronômetro
@@ -286,7 +292,7 @@ function shoot(power, sx = 0, sy = 0) {
   shot = { firstHit: null, railAfter: false, pocketed: [], rails: new Set(), onEight: eight, eightPocket: null };
   spin = { top: +sy || 0, side: +sx || 0, done: false };
   // curva suave: o começo da barra dá tacadas fracas e precisas; o fim, a quebra forte
-  anim = { t: 0, from: gap, speed: 0.25 + Math.max(0, Math.min(1, +power || 0)) ** 1.6 * 6 };
+  anim = { t: 0, from: gap, speed: AI.speedOf(power) };
   phase = 'shoot';
   rules.ballInHand = false;
   sendState();
@@ -338,13 +344,36 @@ function resetTable(first, msg) {
   if (msg) rules.msg = msg;
   aim = 0;
 }
-// Nova partida: contagem de 5 s; quem perdeu a anterior quebra
+// Nova partida: contagem de 5 s; quem perdeu a anterior quebra. Com 1 pessoa só, o computador joga contra.
 function newMatch() {
+  const n = players.filter(Boolean).length;
   resetTable(rules.winner != null ? 1 - rules.winner : 0);
-  startCount(5, 'Prepare-se!');
+  botSlot = n === 1 ? players.findIndex(p => !p) : null;
+  startCount(5, botSlot != null ? `Você contra o ${BOT_NAME}` : 'Prepare-se!');
   hud(); sendState();
 }
-function toLobby(msg) { resetTable(0, msg); phase = 'lobby'; hud(); sendState(); }
+function toLobby(msg) { resetTable(0, msg); phase = 'lobby'; botSlot = null; hud(); sendState(); }
+
+// Vez do computador: pensa um pouco, gira o taco até a mira escolhida, puxa e taca
+function botTick(dt) {
+  if (phase !== 'aim' || botSlot == null || rules.turn !== botSlot) return void (bot = null);
+  bot ||= { t: 0, pull: 0 };
+  bot.t += dt;
+  if (bot.t < 1.4) return;
+  if (!bot.plan) {
+    const p = bot.plan = AI.plan(balls, rules);
+    if (p.place && okCue(...p.place)) Object.assign(balls[0], { x: p.place[0], y: p.place[1] });
+    if (p.pocket != null && G.onEight(rules, balls, rules.turn)) rules.called = p.pocket;
+    p.ang += (Math.random() + Math.random() + Math.random() - 1.5) * 0.014;   // erra de vez em quando
+    sendState();
+    return;
+  }
+  const d = Math.atan2(Math.sin(bot.plan.ang - aim), Math.cos(bot.plan.ang - aim));
+  if (Math.abs(d) > 1e-4) { aim += Math.sign(d) * Math.min(Math.abs(d), dt * (0.3 + Math.abs(d) * 2)); return; }
+  bot.pull += dt / 0.9;
+  charge = Math.min(1, bot.pull) * bot.plan.power;
+  if (bot.pull >= 1.25) { bot = null; shoot(charge || 0.3, 0, 0); }
+}
 
 /* ---------------- sala (/<hash>) ---------------- */
 let net = null;
@@ -365,7 +394,7 @@ function sendState() {
     called: rules.called, winner: rules.winner, msg: rules.msg, phase, players: players.map(p => !!p),
     timeLeft: phase === 'aim' && aimEnd ? Math.max(0, (aimEnd - performance.now()) / 1000) : null,
     countLeft: phase === 'count' ? Math.max(0, (countEnd - performance.now()) / 1000) : null, countTotal, countSub,
-    aim, names: players.map(p => p?.name || null),
+    aim, names: [0, 1].map(nameOf), bot: botSlot,
     balls: phase === 'shoot' || phase === 'moving' ? null : balls.filter(b => b.on).map(b => [b.id, +b.x.toFixed(4), +b.y.toFixed(4)]),
     onEight: [0, 1].map(p => G.onEight(rules, balls, p)), left: { solid: G.left(balls, 'solid'), stripe: G.left(balls, 'stripe') },
   });
@@ -375,7 +404,7 @@ function onMessage(m) {
   if (m.t === 'players') return onPlayers(m.list);
   if (m.p == null) return;
   if (m.t === 'start' || m.t === 'restart') return (phase === 'lobby' || phase === 'over') && newMatch();
-  if (m.p !== rules.turn && players[rules.turn]) return;      // só o jogador da vez (ou qualquer um, se jogar sozinho)
+  if (m.p !== rules.turn && (players[rules.turn] || rules.turn === botSlot)) return;   // só o jogador da vez
   if (m.t === 'aimTo' && phase === 'aim') aim = +m.a || 0;   // taco girado na tela do celular
   else if (m.t === 'aim' && phase === 'aim') aim -= m.d;
   else if (m.t === 'snap' && phase === 'aim') { snap(-Math.sign(m.dir)); sendState(); }
@@ -404,21 +433,25 @@ function onPlayers(list) {
       banner(rules.msg, 'small');
     }, 8000);
   });
+  if (botSlot != null && players[botSlot]) {          // alguém entrou no meio: assume o lugar do computador
+    banner(`${players[botSlot].name} assumiu o lugar do computador`, 'small');
+    botSlot = null; bot = null;
+  }
   if (phase === 'aim' && timerOn() && !aimEnd) aimEnd = performance.now() + AIM_TIME;
   if (phase === 'lobby' && players.every(Boolean)) return newMatch();   // os 2 entraram: começa a contagem
-  rules.msg = phase === 'lobby' ? (players.some(Boolean) ? 'Esperando o 2º jogador… (ou "Iniciar partida" no celular para treinar)' : LOBBY_MSG) : rules.msg;
+  rules.msg = phase === 'lobby' ? (players.some(Boolean) ? 'Esperando o 2º jogador… ou jogue contra o computador pelo celular' : LOBBY_MSG) : rules.msg;
   hud(); sendState();
 }
 
 /* ---------------- HUD ---------------- */
-const nameOf = p => players[p]?.name || `Jogador ${p + 1}`;
+const nameOf = p => players[p]?.name || (p === botSlot ? BOT_NAME : `Jogador ${p + 1}`);
 const chip = id => `<i class="${id > 8 ? 'st' : id === 8 ? 'b8' : ''}" style="--c:${colorOf(id)}"></i>`;
 function hud() {
   [0, 1].forEach(p => {
     const el = $('#p' + p), g = rules.groups[p];
     el.classList.toggle('on', rules.turn === p && rules.winner == null && phase !== 'lobby');
     el.querySelector('.name').textContent = nameOf(p);
-    el.querySelector('.status').textContent = !players[p] ? 'Aguardando celular…' : G.onEight(rules, balls, p) ? 'Na bola 8!' : g ? G.GROUP_NAME[g] : 'Mesa aberta';
+    el.querySelector('.status').textContent = !players[p] && p !== botSlot ? 'Aguardando celular…' : G.onEight(rules, balls, p) ? 'Na bola 8!' : g ? G.GROUP_NAME[g] : 'Mesa aberta';
     el.querySelector('.balls').innerHTML = g ? (G.onEight(rules, balls, p) ? [8] : balls.filter(b => b.on && b.id && G.groupOf(b.id) === g).map(b => b.id)).map(chip).join('') : '';
   });
   $('#msg').textContent = rules.msg;
@@ -468,14 +501,14 @@ const tablePoint = e => {
 let drag = false;
 addEventListener('pointermove', e => {
   const p = tablePoint(e), c = balls[0];
-  if (!p || phase !== 'aim') return;
+  if (!p || phase !== 'aim' || rules.turn === botSlot) return;
   if (drag) moveCue(p[0] - c.x, p[1] - c.y);
   else if (mouseCharge == null) aim = Math.atan2(p[1] - c.y, p[0] - c.x);
 });
 renderer.domElement.addEventListener('pointerdown', e => {
   if (AC && !soundOn()) { AC.resume(); return; }
   if (phase === 'lobby' || phase === 'over') return newMatch();      // teste sem celular: clique inicia
-  if (phase !== 'aim' && phase !== 'strike') return;
+  if ((phase !== 'aim' && phase !== 'strike') || rules.turn === botSlot) return;
   const p = tablePoint(e), c = balls[0];
   if (rules.ballInHand && p && Math.hypot(p[0] - c.x, p[1] - c.y) < 3 * R) drag = true;
   else mouseCharge = performance.now();
@@ -524,12 +557,14 @@ function frame() {
     countEl.innerHTML = num ? '<b></b><span></span>' : '';
     if (num) { countEl.firstChild.textContent = num; countEl.lastChild.textContent = countSub; sfx.cue(1); }
   }
-  // cronômetro da etapa de posicionar
-  if (phase === 'aim' && !timerOn()) aimEnd = 0;
+  botTick(dt);
+  // cronômetro da etapa de mirar (o computador não tem)
+  const botTurn = botSlot != null && rules.turn === botSlot;
+  if (phase === 'aim' && (!timerOn() || botTurn)) aimEnd = 0;
   if (phase === 'aim' && aimEnd && performance.now() > aimEnd) lockAim(true);
   const left = phase === 'aim' && aimEnd ? Math.ceil(Math.max(0, aimEnd - performance.now()) / 1000) : null;
-  const tt = phase === 'strike' ? 'TACADA!' : left != null ? `${left}s` : '';
-  if (timerEl.textContent !== tt) { timerEl.textContent = tt; timerEl.classList.toggle('low', left != null && left <= 5); }
+  const tt = phase === 'strike' ? 'TACADA!' : botTurn && phase === 'aim' ? 'pensando…' : left != null ? `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}` : '';
+  if (timerEl.textContent !== tt) { timerEl.textContent = tt; timerEl.classList.toggle('low', left != null && left <= 10); }
   draw(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
