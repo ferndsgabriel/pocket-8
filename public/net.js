@@ -2,6 +2,13 @@
 // Assim o site é só arquivo estático (Vercel) e cada partida tem seu próprio endereço /<sala>.
 import { Peer } from 'peerjs';
 
+// Servidores que ajudam celular e mesa a se acharem. Os TURN padrão do PeerJS saíram do ar.
+// Para funcionar entre redes diferentes (4G, Wi-Fi que isola aparelhos), acrescente um TURN aqui:
+// { urls: 'turn:servidor:3478', username: '...', credential: '...' }
+export const ICE = { iceServers: [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+] };
+
 export const ROOM_RE = /^[a-z0-9]{6}$/;
 export const peerId = room => `pocket8-${room}`;
 export const newRoom = () => Array.from({ length: 6 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.random() * 31 | 0]).join('');
@@ -12,7 +19,7 @@ export function host(room, { onMessage, onPlayers, onStatus = () => {} }) {
   const list = () => players.map(p => p && { name: p.name });
 
   function start() {
-    peer = new Peer(peerId(room), { debug: 0 });
+    peer = new Peer(peerId(room), { debug: 0, config: ICE });
     peer.on('open', () => onStatus('ok'));
     peer.on('connection', conn => {
       conn.on('data', m => handle(conn, m));

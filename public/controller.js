@@ -1,7 +1,7 @@
 // Celular = taco. Arraste no feltro para girar o taco; puxe a barra lateral para baixo e solte para tacar.
 // Endereço: /<sala>/c (vem do QR da mesa). A conexão é direta com a mesa (WebRTC).
 import { Peer } from 'peerjs';
-import { peerId, ROOM_RE } from './net.js';
+import { ICE, peerId, ROOM_RE } from './net.js';
 import { LEVELS } from './ai.js';
 
 const $ = s => document.querySelector(s);
@@ -55,23 +55,28 @@ function onMsg(m) {
   }
 }
 // Conecta na mesa da sala; se cair (tela apagou, troca de rede), tenta de novo sozinho.
-let retryT = null;
+let retryT = null, openT = null, fails = 0;
+const DICA = 'Não deu para ligar este celular à mesa. Use o mesmo Wi-Fi da mesa e desligue VPN e Retransmissão Privada do iCloud (Ajustes › seu nome › iCloud).';
 function connect() {
-  clearTimeout(retryT);
+  clearTimeout(retryT); clearTimeout(openT); retryT = null;
   if (full || quit) return;
   peer?.destroy();
-  status('Conectando à mesa…');
-  const p = peer = new Peer({ debug: 0 });
+  status(fails ? `${DICA} Tentando de novo…` : 'Conectando à mesa…');
+  const p = peer = new Peer({ debug: 0, config: ICE });
+  const falhou = () => { if (p === peer && !link) { fails++; retry(DICA); } };
+  openT = setTimeout(falhou, 15000);       // sem isso, conexão bloqueada pela rede fica "Conectando…" para sempre
   p.on('open', () => {
     const c = p.connect(peerId(room), { serialization: 'json', reliable: true });
-    c.on('open', () => { link = c; status(''); c.send({ t: 'hello', id: pid, name: localStorage.pname }); });
+    c.on('open', () => { clearTimeout(openT); fails = 0; link = c; status(''); c.send({ t: 'hello', id: pid, name: localStorage.pname }); });
+    c.on('error', falhou);
     c.on('data', onMsg);
     c.on('close', () => { if (link === c) link = null; retry('Conexão perdida. Reconectando…'); });
   });
-  p.on('error', e => retry(e.type === 'peer-unavailable' ? 'Mesa não encontrada: confira se ela está aberta. Tentando de novo…' : `Sem conexão (${e.type}). Tentando de novo…`));
+  p.on('error', e => p === peer && retry(e.type === 'peer-unavailable' ? 'Mesa não encontrada: confira se ela está aberta. Tentando de novo…' : `Sem conexão (${e.type}). Tentando de novo…`));
 }
 function retry(msg) {
   if (full || quit || retryT) return;
+  clearTimeout(openT);
   status(msg);
   if (slot >= 0) show('s-join');
   retryT = setTimeout(() => { retryT = null; connect(); }, 2500);
@@ -91,7 +96,7 @@ $('#assistAim').onclick = () => { localStorage.assistAim = pref('aim') ? '0' : '
 $('#assistDir').onclick = () => { localStorage.assistDir = pref('dir') ? '0' : '1'; sendAssist(); render(); };
 $('#quit').onclick = () => {
   send({ t: 'bye' });
-  quit = true; $('#menu').hidden = true;
+  quit = true; clearTimeout(openT); clearTimeout(retryT); $('#menu').hidden = true;
   setTimeout(() => { link?.close(); peer?.destroy(); link = null; }, 300);
   slot = -1; st = null;
   show('s-join'); $('#join button').disabled = false;
